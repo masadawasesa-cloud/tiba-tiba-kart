@@ -158,29 +158,32 @@ window.TTK.hudRenderer = {
       ctx.restore();
     }
 
-    // 8. Dramatic 3 - 2 - 1 - GO! Countdown Lights (positioned cleanly below Item slot)
+    // 8. Dramatic 3 - 2 - 1 - GO! Countdown Lights (sleek compact horizontal bar cleanly above the gantry!)
     if (countdown && countdown.active) {
       const val = countdown.display;
       const isGo = val === "GO!";
-      const boxW = isGo ? 260 : 210;
-      const cy = height * 0.31;
-      this.roundRect(ctx, width / 2 - boxW / 2, cy - 56, boxW, 112, 26, "rgba(10, 16, 34, 0.88)", isGo ? "#39ff88" : "#ffd93b", 5);
+      const boxW = isGo ? 256 : 236;
+      const boxH = 66;
+      const bx = width / 2 - boxW / 2;
+      const by = 118;
+      this.roundRect(ctx, bx, by, boxW, boxH, 20, "rgba(10, 16, 34, 0.90)", isGo ? "#39ff88" : "#ffd93b", 4);
 
-      // 3 traffic lights
+      // 3 traffic lights on left side of pill
       for (let i = 0; i < 3; i++) {
-        const lx = width / 2 - 58 + i * 58;
-        const ly = cy - 30;
+        const lx = bx + 32 + i * 32;
+        const ly = by + boxH / 2;
         const lit = isGo || (3 - i) >= countdown.step;
         ctx.fillStyle = isGo ? "#2cff88" : (lit ? "#ff3b30" : "#2b3348");
         ctx.beginPath();
-        ctx.arc(lx, ly, 12, 0, Math.PI * 2);
+        ctx.arc(lx, ly, 10, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      ctx.font = "900 58px 'Trebuchet MS', system-ui, sans-serif";
+      ctx.font = "900 44px 'Trebuchet MS', system-ui, sans-serif";
       ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
       ctx.fillStyle = isGo ? "#39ff88" : "#ffd93b";
-      ctx.fillText(val, width / 2, cy + 24);
+      ctx.fillText(val, bx + boxW - (isGo ? 64 : 52), by + boxH / 2 + 2);
     }
 
     ctx.restore();

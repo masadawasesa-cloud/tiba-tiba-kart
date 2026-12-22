@@ -115,8 +115,8 @@ window.TTK.trackRenderer = {
       // Main asphalt
       this.poly(ctx, x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2, seg.color.road);
 
-      // Start/finish checkered line across segment 0..2
-      if (idx === 0 || idx === 1) {
+      // Start/finish checkered line across segment 0..1 and beneath the gantry (seg 11..12)
+      if (idx === 0 || idx === 1 || idx === 11 || idx === 12) {
         const tiles = 10;
         for (let t = 0; t < tiles; t++) {
           const f0 = -1 + (t * 2) / tiles;
@@ -189,41 +189,57 @@ window.TTK.trackRenderer = {
       const sw = seg.p1.screen.w;
       if (sw < 6) continue;
 
-      // Start/Finish overhead gantry arch on segment 2
-      if (seg.index === 2 && sw > 26 && sw < width * 2.4) {
-        const postW = Math.max(10, sw * 0.11);
-        const archH = Math.max(70, sw * 1.02);
+      // Iconic Start/Finish overhead gantry arch on segment 11 (both posts framed symmetrically inside 1280x720!)
+      if (seg.index === 11 && sw > 22 && sw < width * 1.45) {
+        const postW = Math.max(12, sw * 0.11);
+        const archH = Math.max(72, sw * 0.68);
         const leftX = sx - sw - postW;
         const rightX = sx + sw;
         if (sy - archH < seg.clip) {
           ctx.save();
-          // Posts
+          // Shadow stripe beneath posts
+          ctx.fillStyle = "rgba(8, 12, 24, 0.35)";
+          ctx.fillRect(leftX - 4, sy - 6, postW + 8, 10);
+          ctx.fillRect(rightX - 4, sy - 6, postW + 8, 10);
+          // Red & white striped gantry posts
           ctx.fillStyle = "#e83e36";
           ctx.fillRect(leftX, sy - archH, postW, archH);
           ctx.fillRect(rightX, sy - archH, postW, archH);
           ctx.fillStyle = "#ffffff";
-          ctx.fillRect(leftX, sy - archH * 0.72, postW, archH * 0.14);
-          ctx.fillRect(rightX, sy - archH * 0.72, postW, archH * 0.14);
-          // Overhead checkered trim + banner
-          const bH = Math.max(24, archH * 0.28);
-          ctx.fillStyle = "#162038";
-          ctx.fillRect(leftX, sy - archH, (rightX + postW) - leftX, bH);
+          for (let st = 0; st < 3; st++) {
+            const py = sy - archH * (0.22 + st * 0.24);
+            ctx.fillRect(leftX, py, postW, archH * 0.10);
+            ctx.fillRect(rightX, py, postW, archH * 0.10);
+          }
+          ctx.strokeStyle = "#111624";
+          ctx.lineWidth = Math.max(2, postW * 0.08);
+          ctx.strokeRect(leftX, sy - archH, postW, archH);
+          ctx.strokeRect(rightX, sy - archH, postW, archH);
+          // Overhead checkered trim + bold TIBA-TIBA KART banner
+          const bH = Math.max(28, archH * 0.34);
+          const bW = (rightX + postW) - leftX;
+          ctx.fillStyle = "#121c33";
+          ctx.fillRect(leftX, sy - archH, bW, bH);
           ctx.strokeStyle = "#ffd93b";
-          ctx.lineWidth = Math.max(2.5, bH * 0.08);
-          ctx.strokeRect(leftX, sy - archH, (rightX + postW) - leftX, bH);
-          // Checkered end-caps on banner
-          const capW = bH * 0.85;
+          ctx.lineWidth = Math.max(2.5, bH * 0.09);
+          ctx.strokeRect(leftX, sy - archH, bW, bH);
+          // Checkered end-caps
+          const capW = Math.max(18, bH * 0.90);
           for (let cy = 0; cy < 4; cy++) {
-            for (let cx = 0; cx < 2; cx++) {
+            for (let cx = 0; cx < 3; cx++) {
               ctx.fillStyle = (cx + cy) % 2 === 0 ? "#ffffff" : "#111624";
-              ctx.fillRect(leftX + cx * (capW / 2), sy - archH + cy * (bH / 4), capW / 2, bH / 4);
-              ctx.fillRect(rightX + postW - capW + cx * (capW / 2), sy - archH + cy * (bH / 4), capW / 2, bH / 4);
+              ctx.fillRect(leftX + cx * (capW / 3), sy - archH + cy * (bH / 4), capW / 3, bH / 4);
+              ctx.fillRect(rightX + postW - capW + cx * (capW / 3), sy - archH + cy * (bH / 4), capW / 3, bH / 4);
             }
           }
-          ctx.fillStyle = "#ffdf40";
-          ctx.font = `900 ${Math.max(12, Math.round(bH * 0.56))}px 'Trebuchet MS', system-ui, sans-serif`;
+          // Glowing title text
+          ctx.font = `900 ${Math.max(13, Math.round(bH * 0.56))}px 'Trebuchet MS', system-ui, sans-serif`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
+          ctx.lineWidth = Math.max(3, bH * 0.12);
+          ctx.strokeStyle = "#080d1a";
+          ctx.strokeText("TIBA-TIBA KART", sx, sy - archH + bH / 2 + 1);
+          ctx.fillStyle = "#ffdf40";
           ctx.fillText("TIBA-TIBA KART", sx, sy - archH + bH / 2 + 1);
           ctx.restore();
         }

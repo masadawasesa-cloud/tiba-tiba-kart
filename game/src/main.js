@@ -82,8 +82,8 @@
 
   // --- Race Initialization ---
   function createKart(racer, isPlayer, gridIdx) {
-    const startX = [-0.34, 0.34, 0.0, -0.34][gridIdx] || 0;
-    const startZ = [1650, 1280, 920, 80][gridIdx] || 80;
+    const startX = [-0.46, 0.46, 0.22, 0.0][gridIdx] || 0;
+    const startZ = [1680, 1480, 960, 80][gridIdx] || 80;
     return {
       id: racer.id,
       racer: racer,
@@ -495,7 +495,7 @@
       window.TTK.hudRenderer.draw(ctx, WIDTH, HEIGHT, {
         player, karts, track, countdown, eventState, lapBanner, time: worldTime
       });
-      hitFx.drawCallouts(ctx, WIDTH, countdown.active ? 350 : 178);
+      hitFx.drawCallouts(ctx, WIDTH, countdown.active ? 218 : 178);
     }
   }
 

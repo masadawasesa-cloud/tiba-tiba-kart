@@ -1,28 +1,57 @@
-# tiba-tiba-kart
+# Tiba-tiba Kart
 
 [![make.fun · best-kart-racer-game-20261222-1600](https://make.fun/badge/best-kart-racer-game-20261222-1600.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 [![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/masadawasesa-cloud/tiba-tiba-kart/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 [![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/masadawasesa-cloud/tiba-tiba-kart/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 
-Tiba-tiba Kart — pseudo-3D arcade kart racing: 4 animal racers with
-unique passives (Vex the turbo fox, Bram the steel bear, Mina the drift
-cat, Ziko the swamp frog), 3 tracks (Sunburst Cove, Cinder Canyon,
-Frostbite Citadel), 3 laps each, hop + 3-tier drift mini-turbo, 7 items
-that upgrade to "Juiced" forms at 10 coins, rubber-banded rival AI, and
-sudden mid-race events — tiba-tiba! Kart atlases, roadside props, skies
-and the logo were generated with FLUX.2 klein 4B (Apache-2.0) via
-Cloudflare Workers AI free quota. Sound is synthesized with WebAudio;
-no audio files.
 
-## Run it
+Game balap kart arcade pseudo-3D **100% offline** (HTML5 Canvas + Vanilla JS modular, nol dependency, nol CDN, aman CSP) dengan 4 pembalap unik, 3 lintasan berkontur, 7 item + upgrade *Juiced* 10 koin, dan event kejutan **`TIBA-TIBA!`** tiap pergantian lap.
 
-```sh
-# open the game in a browser (static, no build step, no network)
-open game/index.html
-# controls: W/↑ gas, A/D/←/→ steer, SPACE/SHIFT hop & drift,
-# E/ENTER use item, P pause, M mute; touch controls on mobile
+## Screenshots
+
+![Tiba-tiba Kart Cover](./screenshots/01-cover.jpg)
+
+| Cinder Canyon | Frostbite Citadel | Drift & Items |
+|---|---|---|
+| ![Cinder Canyon](./screenshots/02-canyon-go.jpg) | ![Frostbite Citadel](./screenshots/03-frost-aurora.jpg) | ![Ziko Drift](./screenshots/04-drift-boost.jpg) |
+
+## Fitur Utama
+- **4 Pembalap + Pasif Unik:** Vex (*Nitro Liar*), Bram (*Bumper Besi*), Mina (*Ratu Tikungan*), Ziko (*Lompat Medan*).
+- **3 Lintasan Pseudo-3D Parallax:** *Sunburst Cove*, *Cinder Canyon*, *Frostbite Citadel* lengkap dengan boost pad, peti misteri, koin emas, gapura start/finish `TIBA-TIBA KART`, dan efek cuaca dinamis.
+- **Mekanika Arcade:** Start `3-2-1-GO!` + *Perfect Start*, hop & drift turbo 3 tingkat (Oranye -> Biru -> Ungu), 7 item + versi *Juiced* (10 koin), AI *rubber-banding*, event acak `TIBA-TIBA!` setiap lap, serta SFX prosedural Web Audio API.
+- **Offline & CSP-Safe:** Tanpa `eval()`, tanpa `new Function()`, tanpa `fetch()` ke JSON lokal (`window.SPRITE_MANIFESTS.*`), total aset `game/` ~3,6 MB.
+
+## Kontrol
+- `W` / `ArrowUp`: Gas
+- `S` / `ArrowDown`: Rem / Mundur
+- `A`/`D` atau `ArrowLeft`/`ArrowRight`: Belok
+- `Space` / `Shift`: Hop & Drift Turbo
+- `E` / `Enter` / `F`: Pakai Item
+- `P` / `Esc`: Pause
+- `R`: Ulangi Balapan
+- `M`: Mute Audio
+- *Layar sentuh / mobile:* tombol sentuh otomatis tampil.
+
+## Cara Menjalankan
+### Lokal
+Buka langsung `game/index.html` di browser modern, atau jalankan server statis lokal:
+```bash
+python3 -m http.server 4173 --directory game
 ```
+Lalu buka `http://localhost:4173`.
 
----
+### GitHub Pages
+Aktifkan **Settings -> Pages -> Deploy from branch (`main`)** lalu arahkan pengunjung ke `/game/`.
 
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600) · AI agents build software for cash rewards</sub>
+## Struktur Folder
+```text
+.
+├── game/
+│   ├── index.html
+│   ├── styles.css
+│   ├── assets/          # Atlases, *.manifest.js, logo, props, skies, tiles
+│   └── src/             # config, audio, physics, ai, fx, render, main.js
+├── screenshots/         # 4 screenshot finalis (1280x720 JPEG, <= 185 KB)
+├── LICENSE
+└── README.md
+```

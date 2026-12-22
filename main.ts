@@ -7,8 +7,8 @@
 // upgrade to "Juiced" forms at 10 coins, rubber-banded rival AI, and
 // sudden mid-race events. The game itself is static HTML/CSS/JS under
 // game/ (17 source files, no build step, no network); kart atlases,
-// props, skies and the logo under game/assets/ were generated with
-// FLUX.2 klein 4B (Apache-2.0) via Cloudflare Workers AI free quota.
+// props, skies, tiles and the logo under game/assets/ are the maker's
+// supplied artwork, shipped exactly as delivered in the source repo.
 // Sound is synthesized with WebAudio; no audio files.
 //
 // This program hands the game in: it copies game/ and screenshots/ from
