@@ -476,7 +476,7 @@
     const px = WIDTH / 2 + leanX;
     const py = HEIGHT - 54;
     const speedRatio = Math.max(0, player.speed / player.racer.stats.maxSpeed);
-    const playerScale = 0.88 - (player.boostTimer > 0 ? 0.04 : 0);
+    const playerScale = 0.90 - (player.boostTimer > 0 ? 0.03 : 0);
 
     // Back-layer particles behind player exhaust
     fx.drawParticles(ctx);

@@ -9,11 +9,11 @@ Game balap kart arcade pseudo-3D **100% offline** (HTML5 Canvas + Vanilla JS mod
 
 ## Screenshots
 
-![Tiba-tiba Kart Cover](./screenshots/01-cover.jpg)
+![Tiba-tiba Kart Cover](./screenshots/01-cover-canyon-rival-item.jpg)
 
-| Cinder Canyon | Frostbite Citadel | Drift & Items |
+| Grid & Rivals | Frostbite Items | Finish Gantry |
 |---|---|---|
-| ![Cinder Canyon](./screenshots/02-canyon-go.jpg) | ![Frostbite Citadel](./screenshots/03-frost-aurora.jpg) | ![Ziko Drift](./screenshots/04-drift-boost.jpg) |
+| ![Grid and rivals](./screenshots/02-grid-gantry-rivals.jpg) | ![Frostbite item boxes](./screenshots/03-frost-rivals-mini-turbo.jpg) | ![Finish gantry and star](./screenshots/04-cove-rival-item-boxes.jpg) |
 
 ## Fitur Utama
 - **4 Pembalap + Pasif Unik:** Vex (*Nitro Liar*), Bram (*Bumper Besi*), Mina (*Ratu Tikungan*), Ziko (*Lompat Medan*).
@@ -51,7 +51,7 @@ Aktifkan **Settings -> Pages -> Deploy from branch (`main`)** lalu arahkan pengu
 │   ├── styles.css
 │   ├── assets/          # Atlases, *.manifest.js, logo, props, skies, tiles
 │   └── src/             # config, audio, physics, ai, fx, render, main.js
-├── screenshots/         # 4 screenshot finalis (1280x720 JPEG, <= 185 KB)
+├── screenshots/         # 4 screenshot finalis (1280x720 JPEG, < 256 KiB)
 ├── LICENSE
 └── README.md
 ```

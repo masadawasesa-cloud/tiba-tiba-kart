@@ -288,10 +288,16 @@ window.TTK.trackRenderer = {
           const size = sw * 0.24;
           if (size > 6 && sy <= seg.clip + 30) sr.drawProjectile(ctx, ox, sy, size, entry.obj.type);
         } else if (entry.kind === "kart") {
-          // 1.0 scale = 320x256 cell; balanced arcade rival proportions
-          const kartScale = (sw * 0.00138);
-          if (kartScale > 0.10 && kartScale < 1.15) {
-            sr.drawKart(ctx, assets, entry.obj, ox, sy, kartScale, hitFx);
+          // Continuous player-anchored perspective: rivals match player scale (0.90) side-by-side
+          // and smoothly shrink with distance ahead — NEVER popping bigger than the player kart!
+          const relZ = ((entry.obj.z - camera.z) % trackLen + trackLen) % trackLen;
+          if (relZ > 460 && relZ < 42000 && sy <= height + 110) {
+            const playerBaseScale = 0.90;
+            const distRatio = 640 / Math.max(640, relZ);
+            const kartScale = Math.min(playerBaseScale, playerBaseScale * Math.pow(distRatio, 0.52));
+            if (kartScale > 0.12) {
+              sr.drawKart(ctx, assets, entry.obj, ox, sy, kartScale, hitFx);
+            }
           }
         }
       }
