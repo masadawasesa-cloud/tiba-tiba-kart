@@ -88,13 +88,26 @@ window.TTK.kartPhysics = {
       }
     }
 
-    // Advance road coordinate & check lap wrap
+    // Advance road coordinate & check single finish line directly under gantry (segment 11)
     const prevZ = kart.z;
-    kart.z += kart.speed * scaleZ * dt;
-    kart.totalDistance += kart.speed * scaleZ * dt;
+    const stepZ = kart.speed * scaleZ * dt;
+    const finishZ = 11 * window.TTK.ROAD_CONFIG.segmentLength;
+    kart.z += stepZ;
+    kart.totalDistance += stepZ;
+    kart.lapDist = (kart.lapDist || 0) + stepZ;
 
     if (kart.z >= trackLength) {
       kart.z -= trackLength;
+    } else if (kart.z < 0) {
+      kart.z += trackLength;
+    }
+
+    const crossedFinish = (stepZ > 0) && (
+      (prevZ < finishZ && kart.z >= finishZ) ||
+      (prevZ > kart.z && (kart.z >= finishZ || prevZ < finishZ))
+    );
+    if (crossedFinish && kart.lapDist > trackLength * 0.5) {
+      kart.lapDist = 0;
       if (!isAttract && kart.hasStarted) {
         const lapTime = kart.raceTime - kart.lapStartTime;
         if (kart.lap >= 1 && (kart.bestLap === 0 || lapTime < kart.bestLap)) {
@@ -106,8 +119,6 @@ window.TTK.kartPhysics = {
         kart.bumperShield = stats.shieldChargesPerLap;
         kart.justFinishedLap = true;
       }
-    } else if (kart.z < 0) {
-      kart.z += trackLength;
     }
 
     // Track pad boost trigger

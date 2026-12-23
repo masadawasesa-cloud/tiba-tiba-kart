@@ -115,8 +115,8 @@ window.TTK.trackRenderer = {
       // Main asphalt
       this.poly(ctx, x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2, seg.color.road);
 
-      // Start/finish checkered line across segment 0..1 and beneath the gantry (seg 11..12)
-      if (idx === 0 || idx === 1 || idx === 11 || idx === 12) {
+      // Single start/finish checkered line directly beneath the TIBA-TIBA KART gantry (seg 11..12)
+      if (idx === 11 || idx === 12) {
         const tiles = 10;
         for (let t = 0; t < tiles; t++) {
           const f0 = -1 + (t * 2) / tiles;

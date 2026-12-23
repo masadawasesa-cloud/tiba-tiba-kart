@@ -92,6 +92,7 @@
       z: startZ,
       prevZ: startZ,
       totalDistance: startZ,
+      lapDist: 0,
       speed: 0,
       hopY: 0,
       hopVy: 0,
