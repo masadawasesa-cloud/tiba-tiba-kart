@@ -1,187 +1,226 @@
-/* Tiba-tiba Kart — Collisions, pickups, projectiles, traps & Bram's Iron Bumper */
+// Contact and pickups: item crates, coins, kart-vs-kart bumps,
+// roadside props, projectiles (rockets/bombs) and dropped hazards.
+// hitKart is the shared "you got hit" routine — shields absorb it,
+// otherwise the kart spins out and sheds coins.
 window.TTK = window.TTK || {};
 
-window.TTK.collisions = {
-  /** Handles kart-vs-kart bumps, crate/coin pickups, and active hazards/projectiles. */
-  step(karts, track, hazards, projectiles, fx, sound, eventState, dt) {
-    const segLen = window.TTK.ROAD_CONFIG.segmentLength;
-    const trackLen = track.trackLength;
-    const numSegs = track.segments.length;
+(function () {
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
 
-    // Update pickup respawns
-    for (let i = 0; i < numSegs; i++) {
-      const ps = track.segments[i].pickups;
-      for (let j = 0; j < ps.length; j++) {
-        if (ps[j].respawnTimer > 0) ps[j].respawnTimer = Math.max(0, ps[j].respawnTimer - dt);
+  // Signed shortest z-distance from a to b on the looping track.
+  function wrapDz(a, b, trackLength) {
+    let dz = b - a;
+    if (dz > trackLength / 2) dz -= trackLength;
+    if (dz < -trackLength / 2) dz += trackLength;
+    return dz;
+  }
+
+  function segmentIndexAt(z, segLen, numSegs) {
+    return ((Math.floor(z / segLen) % numSegs) + numSegs) % numSegs;
+  }
+
+  window.TTK.collisions = {
+    hitKart(kart, fx, sound, label) {
+      if (kart.invulnTimer > 0 || kart.warpTimer > 0) return false;
+
+      if (kart.shieldTimer > 0) {
+        kart.shieldTimer = 0;
+        kart.invulnTimer = 1.2;
+        kart.flashTimer = 0.35;
+        if (kart.isPlayer) {
+          fx.callout("PERISAI MENAHAN!", "#7ce8ff");
+          sound.bump();
+        }
+        return false;
       }
-    }
 
-    // 1. Kart-vs-Pickup (Crates & Coins)
-    for (let k = 0; k < karts.length; k++) {
-      const kart = karts[k];
-      const segIdx = ((Math.floor(kart.z / segLen) % numSegs) + numSegs) % numSegs;
-      for (let d = -1; d <= 1; d++) {
-        const seg = track.segments[(segIdx + d + numSegs) % numSegs];
+      if (kart.bumperShield > 0) {
+        kart.bumperShield -= 1;
+        kart.invulnTimer = 1.2;
+        kart.flashTimer = 0.35;
+        kart.speed *= 0.85;
+        if (kart.isPlayer) {
+          fx.callout("BEMPER MENAHAN!", "#7ce8ff");
+          sound.bump();
+          fx.shake(4);
+        }
+        return false;
+      }
+
+      kart.spinTimer = 1.15;
+      kart.invulnTimer = 1.7;
+      kart.flashTimer = 0.5;
+      kart.speed *= 0.32;
+      kart.drifting = false;
+      kart.driftCharge = 0;
+      kart.driftTier = 0;
+      kart.coins = Math.max(0, kart.coins - 3);
+      if (kart.isPlayer) {
+        fx.callout(label || "KENA!", "#ff5544");
+        fx.shake(11);
+        fx.flash("#ff5544", 0.18);
+        fx.hitStop(0.05);
+        sound.hit();
+      }
+      return true;
+    },
+
+    step(karts, track, hazards, projectiles, fx, sound, eventState, dt) {
+      const segLen = window.TTK.ROAD_CONFIG.segmentLength;
+      const segments = track.segments;
+      const numSegs = segments.length;
+      const trackLength = track.trackLength;
+      const doubleCoins = eventState && eventState.type === "doubleCoins" &&
+        eventState.timer > 0;
+
+      // Pickup respawn clocks.
+      for (let i = 0; i < numSegs; i++) {
+        const pickups = segments[i].pickups;
+        for (let p = 0; p < pickups.length; p++) {
+          if (pickups[p].respawnTimer > 0) {
+            pickups[p].respawnTimer = Math.max(0, pickups[p].respawnTimer - dt);
+          }
+        }
+      }
+
+      // --- Pickups and roadside props, per kart ---
+      for (let k = 0; k < karts.length; k++) {
+        const kart = karts[k];
+        const seg = segments[segmentIndexAt(kart.z, segLen, numSegs)];
+
         for (let p = 0; p < seg.pickups.length; p++) {
-          const item = seg.pickups[p];
-          if (item.respawnTimer > 0) continue;
-          if (Math.abs(kart.x - item.offset) < 0.28) {
-            if (item.type === "coin") {
-              item.respawnTimer = 8.0;
-              const gain = (eventState && eventState.type === "doubleCoins") ? 2 : 1;
-              kart.coins = Math.min(10, kart.coins + gain);
-              kart.totalCoins = (kart.totalCoins || 0) + gain;
+          const pickup = seg.pickups[p];
+          if (pickup.respawnTimer > 0) continue;
+          if (Math.abs(kart.x - pickup.offset) > 0.36) continue;
+          if (pickup.type === "coin") {
+            pickup.respawnTimer = 7;
+            kart.coins = Math.min(10, kart.coins + (doubleCoins ? 2 : 1));
+            kart.totalCoins += doubleCoins ? 2 : 1;
+            if (kart.isPlayer) sound.coin();
+          } else if (pickup.type === "crate") {
+            if (kart.item || kart.rouletteTimer > 0) continue;
+            pickup.respawnTimer = 5;
+            kart.pendingItem = window.TTK.pickRandomItem(kart.rank || 2);
+            kart.rouletteTimer = 0.9;
+            if (kart.isPlayer) sound.crate();
+          }
+        }
+
+        // Props live outside the curb; only a kart that has wandered
+        // off-road can reach one. Bounce it back toward the tarmac.
+        if (Math.abs(kart.x) > 1.15 && kart.speed > 60) {
+          for (let s = 0; s < seg.sprites.length; s++) {
+            const prop = seg.sprites[s];
+            if (Math.abs(prop.offset) < 1.4) continue;
+            if (Math.abs(kart.x - prop.offset) < 0.3) {
+              kart.x = prop.offset + (kart.x < prop.offset ? -0.32 : 0.32);
+              kart.x = clamp(kart.x, -2.6, 2.6);
+              kart.speed *= 0.52;
               if (kart.isPlayer) {
-                sound.coin();
-                if (kart.coins === 10 && gain > 0) fx.callout("JUICED 10 KOIN!", "#ffd83d");
+                sound.bump();
+                fx.shake(6);
               }
-            } else if (item.type === "crate") {
-              item.respawnTimer = 4.5;
-              if (!kart.item && !kart.rouletteTimer) {
-                kart.rouletteTimer = 0.72;
-                kart.pendingItem = window.TTK.pickRandomItem(kart.rank || 2);
-                if (kart.isPlayer) sound.crate();
-              }
+              break;
             }
           }
         }
       }
-    }
 
-    // 2. Kart-vs-Kart bumps (respecting Bram's Iron Bumper & Warp/Shield)
-    for (let i = 0; i < karts.length; i++) {
-      for (let j = i + 1; j < karts.length; j++) {
-        const a = karts[i];
-        const b = karts[j];
-        let dz = Math.abs(a.z - b.z);
-        dz = Math.min(dz, trackLen - dz);
-        const dx = Math.abs(a.x - b.x);
-        if (dz < 210 && dx < 0.31) {
-          const pushDir = (a.x <= b.x) ? -1 : 1;
-          const aHeavy = a.racer.id === "bram" || a.warpTimer > 0 || a.shieldTimer > 0;
-          const bHeavy = b.racer.id === "bram" || b.warpTimer > 0 || b.shieldTimer > 0;
+      // --- Kart vs kart: shove apart, heavier kart keeps its speed ---
+      for (let i = 0; i < karts.length; i++) {
+        for (let j = i + 1; j < karts.length; j++) {
+          const a = karts[i];
+          const b = karts[j];
+          const dz = wrapDz(a.z, b.z, trackLength);
+          if (Math.abs(dz) > 280) continue;
+          const dx = b.x - a.x;
+          if (Math.abs(dx) > 0.38) continue;
 
-          if (a.warpTimer > 0 && b.warpTimer <= 0) {
-            this.hitKart(b, fx, sound, "TABRAK WARP!");
-          } else if (b.warpTimer > 0 && a.warpTimer <= 0) {
-            this.hitKart(a, fx, sound, "TABRAK WARP!");
-          } else if (aHeavy && !bHeavy) {
-            b.x -= pushDir * 0.24;
-            b.speed *= 0.84;
-            if (a.isPlayer || b.isPlayer) { sound.bump(); fx.shake(4); }
-          } else if (bHeavy && !aHeavy) {
-            a.x += pushDir * 0.24;
-            a.speed *= 0.84;
-            if (a.isPlayer || b.isPlayer) { sound.bump(); fx.shake(4); }
-          } else {
-            a.x += pushDir * 0.14;
-            b.x -= pushDir * 0.14;
-            if (a.isPlayer || b.isPlayer) sound.bump();
+          const pushDir = dx >= 0 ? 1 : -1;
+          const overlap = (0.38 - Math.abs(dx)) / 2;
+          a.x = clamp(a.x - pushDir * overlap, -2.6, 2.6);
+          b.x = clamp(b.x + pushDir * overlap, -2.6, 2.6);
+
+          const wa = a.racer.stats.weight || 1;
+          const wb = b.racer.stats.weight || 1;
+          const closing = Math.abs(a.speed - b.speed);
+          if (closing > 25) {
+            // Rear-ender pays: the faster kart scrubs speed, scaled
+            // by how much lighter it is than the kart it hit.
+            if (a.speed > b.speed) a.speed -= closing * 0.45 * (wb / (wa + wb)) * 2 * 0.5;
+            else b.speed -= closing * 0.45 * (wa / (wa + wb)) * 2 * 0.5;
+            if (a.isPlayer || b.isPlayer) {
+              sound.bump();
+              fx.shake(4);
+            }
           }
-          a.x = Math.max(-1.75, Math.min(1.75, a.x));
-          b.x = Math.max(-1.75, Math.min(1.75, b.x));
-        }
-      }
-    }
-
-    // 3. Projectiles (Rocket Chili & Pineapple Bomb)
-    for (let i = projectiles.length - 1; i >= 0; i--) {
-      const pr = projectiles[i];
-      pr.life -= dt;
-      if (pr.life <= 0) { projectiles.splice(i, 1); continue; }
-
-      // Optional homing when Juiced
-      if (pr.homing) {
-        let best = null;
-        let bestDist = 4600;
-        for (let k = 0; k < karts.length; k++) {
-          const target = karts[k];
-          if (target.id === pr.ownerId) continue;
-          let d = (target.z - pr.z + trackLen) % trackLen;
-          if (d > 50 && d < bestDist) { bestDist = d; best = target; }
-        }
-        if (best) {
-          pr.x += (best.x - pr.x) * Math.min(1, dt * 5.2);
         }
       }
 
-      pr.z = (pr.z + pr.speed * dt + trackLen) % trackLen;
+      // --- Projectiles ---
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const proj = projectiles[i];
+        proj.life -= dt;
+        proj.z = ((proj.z + proj.speed * dt) % trackLength + trackLength) % trackLength;
 
-      // Hit check
-      let hit = false;
-      for (let k = 0; k < karts.length; k++) {
-        const target = karts[k];
-        if (target.id === pr.ownerId && pr.life > pr.maxLife - 0.35) continue;
-        let dz = Math.abs(target.z - pr.z);
-        dz = Math.min(dz, trackLen - dz);
-        const radX = pr.radius || 0.32;
-        if (dz < 210 && Math.abs(target.x - pr.x) < radX) {
-          this.hitKart(target, fx, sound, pr.type === "bomb" ? "DUARR!" : "KENA ROKET!");
-          hit = true;
-          break;
+        if (proj.homing) {
+          // Steer toward the nearest rival ahead of the projectile.
+          let best = null;
+          let bestDz = 12000;
+          for (let k = 0; k < karts.length; k++) {
+            const kart = karts[k];
+            if (kart.id === proj.ownerId) continue;
+            const dz = wrapDz(proj.z, kart.z, trackLength);
+            if (dz > 0 && dz < bestDz) {
+              bestDz = dz;
+              best = kart;
+            }
+          }
+          if (best) {
+            const steer = clamp(best.x - proj.x, -1, 1);
+            proj.x = clamp(proj.x + steer * 2.4 * dt, -1.1, 1.1);
+          }
         }
-      }
-      if (hit) projectiles.splice(i, 1);
-    }
 
-    // 4. Hazards (Oil slick / banana)
-    for (let i = hazards.length - 1; i >= 0; i--) {
-      const hz = hazards[i];
-      hz.life -= dt;
-      if (hz.life <= 0) { hazards.splice(i, 1); continue; }
-      for (let k = 0; k < karts.length; k++) {
-        const target = karts[k];
-        if (target.id === hz.ownerId && hz.life > hz.maxLife - 0.8) continue;
-        let dz = Math.abs(target.z - hz.z);
-        dz = Math.min(dz, trackLen - dz);
-        if (dz < 160 && Math.abs(target.x - hz.x) < 0.28) {
-          this.hitKart(target, fx, sound, "KEPELESET!");
+        let dead = proj.life <= 0;
+        for (let k = 0; k < karts.length && !dead; k++) {
+          const kart = karts[k];
+          if (kart.id === proj.ownerId) continue;
+          const dz = wrapDz(proj.z, kart.z, trackLength);
+          if (Math.abs(dz) < 340 && Math.abs(kart.x - proj.x) < proj.radius + 0.24) {
+            this.hitKart(kart, fx, sound,
+              proj.type === "bomb" ? "KENA BOM!" : "KENA ROKET!");
+            dead = true;
+          }
+        }
+        // A bomb that runs out of fuse still bursts where it lies.
+        if (!dead && proj.life <= 0 && proj.type === "bomb") dead = true;
+        if (dead) projectiles.splice(i, 1);
+      }
+
+      // --- Dropped hazards (oil slicks) ---
+      for (let i = hazards.length - 1; i >= 0; i--) {
+        const hazard = hazards[i];
+        hazard.life -= dt;
+        if (hazard.life <= 0) {
           hazards.splice(i, 1);
-          break;
+          continue;
+        }
+        for (let k = 0; k < karts.length; k++) {
+          const kart = karts[k];
+          // The dropper is safe from its own slick for the first second.
+          if (kart.id === hazard.ownerId && hazard.life > hazard.maxLife - 1) continue;
+          const dz = wrapDz(hazard.z, kart.z, trackLength);
+          if (Math.abs(dz) < 260 && Math.abs(kart.x - hazard.x) < 0.36) {
+            if (this.hitKart(kart, fx, sound, "KEPELESET!")) {
+              hazards.splice(i, 1);
+            }
+            break;
+          }
         }
       }
     }
-  },
-
-  hitKart(kart, fx, sound, label) {
-    if (kart.invulnTimer > 0 || kart.warpTimer > 0) return;
-
-    // Bubble shield absorbs 1 hit!
-    if (kart.shieldTimer > 0) {
-      kart.shieldTimer = 0;
-      kart.invulnTimer = 0.7;
-      if (kart.isPlayer) {
-        sound.bump();
-        fx.callout("TANGKIS!", "#33d6ff");
-        fx.flash("#33d6ff", 0.14);
-      }
-      return;
-    }
-
-    // Bram passive: free Iron Bumper ignore once per lap!
-    if (kart.bumperShield > 0) {
-      kart.bumperShield -= 1;
-      kart.invulnTimer = 0.85;
-      if (kart.isPlayer) {
-        sound.bump();
-        fx.callout("BUMPER BESI!", "#c9daf2");
-        fx.shake(6);
-      }
-      return;
-    }
-
-    // Apply spinout & dramatic feedback
-    kart.spinTimer = 1.15;
-    kart.invulnTimer = 2.0;
-    kart.flashTimer = 0.18;
-    kart.boostTimer = 0;
-    kart.speed *= 0.42;
-    if (kart.isPlayer) {
-      sound.hit();
-      fx.hitStop(0.06);
-      fx.shake(14);
-      fx.flash("#ff4433", 0.20);
-      fx.callout(label || "TERKENA!", "#ff6655");
-    }
-  }
-};
+  };
+})();

@@ -1,252 +1,215 @@
-/* Tiba-tiba Kart — Procedural Web Audio SFX + Arcade Chiptune-Synth BGM Loop (zero external files, offline-safe) */
+/* Tiba-tiba Kart — fully synthesised WebAudio sound: engine hum,
+   items, countdown, lap and finish jingles. No audio files.
+   Mute is toggled by main.js (M key / speaker button) via setMuted. */
 window.TTK = window.TTK || {};
 
 window.TTK.sound = (function createSoundEngine() {
-  let ctx = null;
-  let muted = false;
-  let bgmMuted = false;
-  let engineOsc = null;
-  let engineSub = null;
-  let engineGain = null;
+  "use strict";
 
-  // BGM sequencer state
-  let bgmTimer = null;
-  let bgmRunning = false;
-  let bgmStep = 0;
-  let bgmTempo = 138;
-  let bgmRoot = 261.63;
-  let bgmStyle = "cove"; // "cove" | "canyon" | "frost"
+  var ctx = null;          // AudioContext, created lazily on first unlock()
+  var master = null;       // master gain (mute lives here)
+  var muted = false;
+  var engine = null;       // {oscA, oscB, filter, gain} while running
 
-  const TRACK_MELODIES = {
-    // 16-step bright upbeat semitone offsets (Major / Mixolydian feel)
-    cove:   { lead: [0, 4, 7, 12, 11, 7, 4, 2, 0, 4, 7, 9, 7, 4, 2, -1], bass: [0, 0, 7, 7, -3, -3, 5, 5] },
-    // Punchy desert canyon rock (Minor pentatonic / Aeolian drive)
-    canyon: { lead: [0, 3, 7, 10, 12, 10, 7, 5, 3, 7, 10, 7, 5, 3, 0, -2], bass: [0, 0, -4, -4, -2, -2, -5, -5] },
-    // Sparkling high-speed frost circuit
-    frost:  { lead: [12, 7, 3, 7, 10, 7, 2, 5, 12, 10, 7, 3, 5, 7, 10, 12], bass: [0, 0, 5, 5, -2, -2, 3, 3] }
-  };
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-  function midiHz(baseHz, semitones) {
-    return baseHz * Math.pow(2, semitones / 12);
-  }
-
-  function ensureCtx() {
-    if (muted) return null;
-    if (!ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      ctx = new AC();
-    }
-    if (ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
-    }
-    return ctx;
-  }
-
-  function tone(freq, endFreq, dur, type, vol, delay) {
-    const c = ensureCtx();
-    if (!c) return;
-    const t0 = c.currentTime + (delay || 0);
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = type || "triangle";
-    osc.frequency.setValueAtTime(freq, t0);
-    if (endFreq !== freq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
-    }
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(vol || 0.14, t0 + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(gain);
-    gain.connect(c.destination);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
-  }
-
-  function noiseBurst(dur, filterFreq, vol, delay) {
-    const c = ensureCtx();
-    if (!c) return;
-    const t0 = c.currentTime + (delay || 0);
-    const bufSize = Math.max(256, Math.floor(c.sampleRate * dur));
-    const buf = c.createBuffer(1, bufSize, c.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
-
-    const src = c.createBufferSource();
-    src.buffer = buf;
-    const filter = c.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.value = filterFreq || 3200;
-    const gain = c.createGain();
-    gain.gain.setValueAtTime(vol || 0.04, t0);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(c.destination);
-    src.start(t0);
-    src.stop(t0 + dur + 0.02);
-  }
-
-  function tickBgm() {
-    if (!bgmRunning || muted || bgmMuted) return;
-    const c = ensureCtx();
-    if (!c || c.state !== "running") return;
-
-    const pat = TRACK_MELODIES[bgmStyle] || TRACK_MELODIES.cove;
-    const stepDur = (60 / bgmTempo) / 2; // eighth notes
-    const leadNote = pat.lead[bgmStep % pat.lead.length];
-    const bassNote = pat.bass[Math.floor(bgmStep / 2) % pat.bass.length];
-
-    // Lead arcade synth
-    tone(midiHz(bgmRoot * 2, leadNote), midiHz(bgmRoot * 2, leadNote), stepDur * 0.72, "square", 0.026);
-    // Warm octave harmony on strong beats
-    if (bgmStep % 4 === 0) {
-      tone(midiHz(bgmRoot, leadNote), midiHz(bgmRoot, leadNote), stepDur * 1.1, "triangle", 0.028);
-    }
-    // Driving bassline
-    if (bgmStep % 2 === 0) {
-      tone(midiHz(bgmRoot * 0.5, bassNote), midiHz(bgmRoot * 0.5, bassNote), stepDur * 1.4, "sawtooth", 0.032);
-    }
-    // Kick drum on quarter beats
-    if (bgmStep % 2 === 0) {
-      tone(135, 42, 0.09, "sine", 0.065);
-    }
-    // Crisp hi-hat tick on off-beats
-    if (bgmStep % 2 === 1) {
-      noiseBurst(0.038, 6500, 0.018);
-    }
-
-    bgmStep = (bgmStep + 1) % 16;
-  }
-
-  function startBgm(trackDef) {
-    if (trackDef) {
-      bgmTempo = trackDef.bgmTempo || 138;
-      bgmRoot = trackDef.bgmRoot || 261.63;
-      bgmStyle = trackDef.skyKey || "cove";
-    }
-    if (bgmTimer) {
-      clearInterval(bgmTimer);
-      bgmTimer = null;
-    }
-    bgmRunning = true;
-    const ms = Math.max(150, Math.round(((60 / bgmTempo) / 2) * 1000));
-    bgmTimer = setInterval(tickBgm, ms);
-  }
-
-  function stopBgm() {
-    bgmRunning = false;
-    if (bgmTimer) {
-      clearInterval(bgmTimer);
-      bgmTimer = null;
-    }
-  }
-
-  function updateEngine(speedRatio, active, drifting, driftTier) {
-    if (muted || !active) {
-      if (engineGain && ctx) {
-        engineGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
+  // Must be called from a user gesture at least once (main.js does).
+  function unlock() {
+    try {
+      if (!ctx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        ctx = new AC();
+        master = ctx.createGain();
+        master.gain.value = muted ? 0 : 0.5;
+        master.connect(ctx.destination);
       }
-      return;
-    }
-    const c = ensureCtx();
-    if (!c) return;
-    if (!engineOsc) {
-      engineOsc = c.createOscillator();
-      engineSub = c.createOscillator();
-      engineGain = c.createGain();
-      engineOsc.type = "sawtooth";
-      engineSub.type = "triangle";
+      if (ctx.state === "suspended") ctx.resume();
+    } catch (e) { /* audio is decoration — never break the game for it */ }
+  }
 
-      const filter = c.createBiquadFilter();
+  function isMuted() { return muted; }
+
+  function setMuted(next) {
+    muted = !!next;
+    if (ctx && master) {
+      master.gain.setTargetAtTime(muted ? 0 : 0.5, ctx.currentTime, 0.02);
+    }
+  }
+
+  /* ---- synth primitives ---- */
+  function tone(freq, duration, type, volume, slideTo, delay) {
+    if (!ctx || muted) return;
+    try {
+      var t0 = ctx.currentTime + (delay || 0);
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = type || "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(24, slideTo), t0 + duration);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(volume || 0.18, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + duration + 0.05);
+    } catch (e) { /* ignore */ }
+  }
+
+  function noise(duration, filterFreq, volume, delay, sweepTo) {
+    if (!ctx || muted) return;
+    try {
+      var t0 = ctx.currentTime + (delay || 0);
+      var frames = Math.max(1, Math.floor(ctx.sampleRate * duration));
+      var buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+      var data = buffer.getChannelData(0);
+      for (var i = 0; i < frames; i++) data[i] = Math.random() * 2 - 1;
+      var source = ctx.createBufferSource();
+      source.buffer = buffer;
+      var filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.value = 0.9;
+      filter.frequency.setValueAtTime(filterFreq, t0);
+      if (sweepTo) filter.frequency.exponentialRampToValueAtTime(sweepTo, t0 + duration);
+      var gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(volume || 0.16, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(master);
+      source.start(t0);
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---- engine hum: two detuned oscillators through a low-pass ---- */
+  function ensureEngine() {
+    if (!ctx || engine) return;
+    try {
+      var oscA = ctx.createOscillator();
+      var oscB = ctx.createOscillator();
+      var filter = ctx.createBiquadFilter();
+      var gain = ctx.createGain();
+      oscA.type = "sawtooth";
+      oscB.type = "square";
+      oscA.frequency.value = 62;
+      oscB.frequency.value = 31;
       filter.type = "lowpass";
       filter.frequency.value = 420;
+      filter.Q.value = 2.2;
+      gain.gain.value = 0;
+      oscA.connect(filter);
+      oscB.connect(filter);
+      filter.connect(gain);
+      gain.connect(master);
+      oscA.start();
+      oscB.start();
+      engine = { oscA: oscA, oscB: oscB, filter: filter, gain: gain };
+    } catch (e) { engine = null; }
+  }
 
-      engineOsc.connect(filter);
-      engineSub.connect(filter);
-      filter.connect(engineGain);
-      engineGain.connect(c.destination);
-      engineGain.gain.value = 0.0001;
-      engineOsc.start();
-      engineSub.start();
+  // ratio = speed / maxSpeed; active = in a live race; drifting adds wobble.
+  function updateEngine(ratio, active, drifting) {
+    if (!ctx) return;
+    ensureEngine();
+    if (!engine) return;
+    var r = clamp(ratio || 0, 0, 1.25);
+    var now = ctx.currentTime;
+    var wobble = drifting ? Math.sin(now * 26) * 9 : 0;
+    var freq = 58 + r * 196 + wobble;
+    engine.oscA.frequency.setTargetAtTime(freq, now, 0.06);
+    engine.oscB.frequency.setTargetAtTime(freq * 0.5 + 2, now, 0.06);
+    engine.filter.frequency.setTargetAtTime(360 + r * 1500, now, 0.08);
+    engine.gain.gain.setTargetAtTime(active && !muted ? 0.028 + r * 0.045 : 0, now, 0.09);
+  }
+
+  /* ---- one-shot effects ---- */
+  function uiClick() { tone(720, 0.07, "triangle", 0.14, 980); }
+
+  function coin() {
+    tone(1180, 0.09, "sine", 0.16);
+    tone(1760, 0.16, "sine", 0.15, null, 0.055);
+  }
+
+  function crate() {
+    [523, 659, 784, 1047].forEach(function (f, i) {
+      tone(f, 0.13, "triangle", 0.16, null, i * 0.055);
+    });
+  }
+
+  function boost(tier) {
+    var t = clamp(Math.round(tier || 1), 1, 3);
+    noise(0.42 + t * 0.1, 500, 0.2, 0, 2600 + t * 700);
+    tone(220 + t * 70, 0.4, "sawtooth", 0.07, 620 + t * 260);
+  }
+
+  function itemFire() {
+    tone(980, 0.22, "square", 0.09, 240);
+    noise(0.18, 1800, 0.08, 0, 500);
+  }
+
+  function zap() {
+    tone(1400, 0.3, "square", 0.1, 140);
+    noise(0.32, 3200, 0.14, 0, 700);
+    tone(90, 0.28, "sine", 0.2, 45, 0.03);
+  }
+
+  function bump() {
+    tone(110, 0.16, "sine", 0.26, 52);
+    noise(0.1, 320, 0.12);
+  }
+
+  function hit() {
+    noise(0.3, 900, 0.24, 0, 240);
+    tone(160, 0.32, "sawtooth", 0.14, 48);
+    tone(880, 0.2, "square", 0.06, 220, 0.02);
+  }
+
+  function hop() { tone(300, 0.16, "sine", 0.14, 640); }
+
+  function countdown(go) {
+    if (go) {
+      tone(880, 0.5, "triangle", 0.22);
+      tone(1320, 0.5, "sine", 0.12, null, 0.02);
+    } else {
+      tone(440, 0.18, "triangle", 0.2);
     }
-    const baseFreq = 56 + speedRatio * 155 + (drifting ? 18 + (driftTier || 0) * 8 : 0);
-    engineOsc.frequency.setTargetAtTime(baseFreq, c.currentTime, 0.045);
-    engineSub.frequency.setTargetAtTime(baseFreq * 0.5, c.currentTime, 0.045);
-    engineGain.gain.setTargetAtTime(0.026 + speedRatio * 0.024, c.currentTime, 0.055);
+  }
+
+  function lap(finalLap) {
+    var notes = finalLap ? [784, 988, 1175, 1568] : [659, 784, 1047];
+    notes.forEach(function (f, i) {
+      tone(f, 0.2, "triangle", 0.17, null, i * 0.09);
+    });
+  }
+
+  function finish(won) {
+    var notes = won ? [523, 659, 784, 1047, 784, 1047, 1319]
+                    : [392, 370, 349, 311];
+    notes.forEach(function (f, i) {
+      tone(f, won ? 0.3 : 0.34, "triangle", 0.19, null, i * (won ? 0.13 : 0.2));
+      if (won) tone(f * 2, 0.22, "sine", 0.06, null, i * 0.13);
+    });
+    if (won) noise(0.7, 5200, 0.05, 0.1, 7000); // confetti shimmer
   }
 
   return {
-    unlock: ensureCtx,
-    startBgm,
-    stopBgm,
-    setMuted: (m) => {
-      muted = !!m;
-      if (muted && engineGain && ctx) {
-        engineGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.03);
-      }
-    },
-    isMuted: () => muted,
-    setBgmMuted: (m) => { bgmMuted = !!m; },
-    isBgmMuted: () => bgmMuted,
-    shieldWave: () => {
-      tone(440, 880, 0.22, "sine", 0.11);
-      tone(660, 1180, 0.26, "triangle", 0.09, 0.05);
-    },
-    updateEngine,
-    countdown: (isGo) => {
-      if (isGo) {
-        tone(523.25, 1046.5, 0.36, "square", 0.13);
-        tone(659.25, 1318.5, 0.42, "triangle", 0.13, 0.04);
-        noiseBurst(0.18, 1200, 0.05, 0.02);
-      } else {
-        tone(440, 415, 0.18, "triangle", 0.12);
-      }
-    },
-    driftTierUp: (tier) => {
-      const f = tier >= 3 ? 880 : tier === 2 ? 660 : 494;
-      tone(f, f * 1.25, 0.09, "triangle", 0.09);
-    },
-    boost: (tier) => {
-      const f = tier >= 3 ? 280 : tier === 2 ? 220 : 170;
-      tone(f, f * 3.2, 0.30 + tier * 0.08, "sawtooth", 0.11);
-      tone(f * 1.5, f * 4.0, 0.24, "triangle", 0.09, 0.04);
-      noiseBurst(0.24 + tier * 0.06, 900, 0.075);
-    },
-    hop: () => tone(210, 440, 0.1, "sine", 0.1),
-    coin: () => {
-      tone(987.7, 987.7, 0.065, "sine", 0.11);
-      tone(1318.5, 1318.5, 0.15, "sine", 0.11, 0.055);
-      tone(1975.5, 1975.5, 0.11, "triangle", 0.06, 0.09);
-    },
-    crate: () => {
-      tone(392, 523, 0.08, "triangle", 0.12);
-      tone(523, 784, 0.12, "triangle", 0.12, 0.05);
-    },
-    hit: () => {
-      tone(220, 48, 0.36, "sawtooth", 0.16);
-      tone(140, 36, 0.42, "square", 0.09, 0.03);
-      noiseBurst(0.28, 350, 0.12);
-    },
-    bump: () => tone(135, 62, 0.12, "square", 0.11),
-    itemFire: () => {
-      tone(640, 180, 0.22, "sawtooth", 0.12);
-      noiseBurst(0.14, 1800, 0.055);
-    },
-    zap: () => {
-      tone(1300, 140, 0.20, "sawtooth", 0.14);
-      tone(960, 110, 0.28, "square", 0.10, 0.06);
-      noiseBurst(0.32, 2400, 0.12, 0.01);
-    },
-    lap: (finalLap) => {
-      const notes = finalLap ? [523, 659, 784, 1046] : [440, 554, 659];
-      notes.forEach((n, i) => tone(n, n, 0.15, "triangle", 0.12, i * 0.085));
-    },
-    finish: (won) => {
-      const notes = won ? [523, 659, 784, 1046, 1318] : [392, 494, 587, 523];
-      notes.forEach((n, i) => tone(n, n, 0.24, "triangle", 0.13, i * 0.11));
-    },
-    uiClick: () => tone(540, 760, 0.055, "sine", 0.09)
+    unlock: unlock,
+    isMuted: isMuted,
+    setMuted: setMuted,
+    updateEngine: updateEngine,
+    uiClick: uiClick,
+    coin: coin,
+    crate: crate,
+    boost: boost,
+    itemFire: itemFire,
+    zap: zap,
+    bump: bump,
+    hit: hit,
+    hop: hop,
+    countdown: countdown,
+    lap: lap,
+    finish: finish
   };
 })();

@@ -1,196 +1,25 @@
-/* Tiba-tiba Kart — 3 procedural pseudo-3D tracks with rich roadside decor & true minimap geometry */
+/* Tiba-tiba Kart — Tiga trek pseudo-3D.
+   Layout tiap trek adalah daftar ruas
+   [enter, hold, leave, curve, height]: curve masuk perlahan
+   selama enter segmen, penuh selama hold, keluar selama leave;
+   curve positif membelok ke kanan. height adalah total perubahan
+   ketinggian ruas itu dalam satuan segmentLength.
+   Nilai at pada coinArcs/crateRows/boostPads adalah fraksi
+   panjang trek (0..1).
+   buildTrack() mengembangkan ruas menjadi segmen yang dimakan
+   renderer & fisika: p1/p2, color, sprites, pickups, boostPad. */
 window.TTK = window.TTK || {};
 
 window.TTK.ROAD_CONFIG = {
   segmentLength: 200,
-  roadWidth: 2100,
   rumbleLength: 3,
   lanes: 3,
-  drawDistance: 240,
-  fieldOfView: 100,
+  roadWidth: 2100,
   cameraHeight: 1100,
+  fieldOfView: 100,
+  drawDistance: 240,
   laps: 3
 };
-
-/**
- * Integrates segment curvature into a smooth closed 2D minimap polyline
- * so the HUD minimap reflects the actual twists and corners of each track.
- */
-function buildMinimapPoints(segments) {
-  const n = segments.length;
-  const raw = [];
-  let x = 0, y = 0, angle = -Math.PI / 2;
-  const turnFactor = 0.0115;
-
-  // Forward integration
-  for (let i = 0; i < n; i++) {
-    raw.push({ x, y });
-    angle += (segments[i].curve || 0) * turnFactor;
-    x += Math.cos(angle);
-    y += Math.sin(angle);
-  }
-
-  // Smooth loop closure drift so start and finish meet cleanly
-  const errX = x - raw[0].x;
-  const errY = y - raw[0].y;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  const closed = raw.map((pt, i) => {
-    const t = i / n;
-    const cx = pt.x - errX * t;
-    const cy = pt.y - errY * t;
-    if (cx < minX) minX = cx;
-    if (cx > maxX) maxX = cx;
-    if (cy < minY) minY = cy;
-    if (cy > maxY) maxY = cy;
-    return { x: cx, y: cy };
-  });
-
-  // Normalize cleanly into [-1, 1] preserving aspect ratio
-  const spanX = Math.max(1e-3, maxX - minX);
-  const spanY = Math.max(1e-3, maxY - minY);
-  const span = Math.max(spanX, spanY);
-  const midX = (minX + maxX) / 2;
-  const midY = (minY + maxY) / 2;
-  return closed.map((pt) => ({
-    x: ((pt.x - midX) / (span / 2)),
-    y: ((pt.y - midY) / (span / 2))
-  }));
-}
-
-/**
- * Generates road segments with smooth curves, hills, boost pads,
- * bounty crates, coins, primary HD props, and lively biome decor.
- */
-function buildTrackSegments(theme) {
-  const cfg = window.TTK.ROAD_CONFIG;
-  const segLen = cfg.segmentLength;
-  const segments = [];
-  let lastY = 0;
-
-  function addSegment(curve, y) {
-    const n = segments.length;
-    segments.push({
-      index: n,
-      p1: { world: { y: lastY, z: n * segLen }, camera: {}, screen: {} },
-      p2: { world: { y: y, z: (n + 1) * segLen }, camera: {}, screen: {} },
-      curve: curve,
-      color: Math.floor(n / cfg.rumbleLength) % 2 ? theme.colors.dark : theme.colors.light,
-      sprites: [],
-      decor: [],
-      pickups: [],
-      boostPad: null,
-      cars: [],
-      skids: []
-    });
-    lastY = y;
-  }
-
-  function easeIn(a, b, p) { return a + (b - a) * Math.pow(p, 2); }
-  function easeInOut(a, b, p) { return a + (b - a) * ((-Math.cos(p * Math.PI) / 2) + 0.5); }
-
-  function addRoad(enter, hold, leave, curve, y) {
-    const startY = lastY;
-    const endY = startY + y * segLen;
-    const total = enter + hold + leave;
-    for (let n = 0; n < enter; n++) {
-      addSegment(easeIn(0, curve, n / enter), easeInOut(startY, endY, n / total));
-    }
-    for (let n = 0; n < hold; n++) {
-      addSegment(curve, easeInOut(startY, endY, (enter + n) / total));
-    }
-    for (let n = 0; n < leave; n++) {
-      addSegment(easeInOut(curve, 0, n / leave), easeInOut(startY, endY, (enter + hold + n) / total));
-    }
-  }
-
-  for (let i = 0; i < theme.layout.length; i++) {
-    const step = theme.layout[i];
-    addRoad(step[0], step[1], step[2], step[3], step[4]);
-  }
-  const closeCount = 30;
-  const startY = lastY;
-  for (let n = 0; n < closeCount; n++) {
-    addSegment(0, easeInOut(startY, 0, (n + 1) / closeCount));
-  }
-
-  // Rich roadside props + secondary arcade decor (barrels, tire stacks, bushes, flags, lamps, chevrons!)
-  const propKeys = theme.props;
-  const decorPool = theme.decorTypes;
-  for (let n = 4; n < segments.length - 4; n++) {
-    const seg = segments[n];
-    // Primary HD foliage/rock sprites
-    if (n % 5 === 0) {
-      const pLeft = propKeys[(n * 7) % propKeys.length];
-      seg.sprites.push({ key: pLeft, offset: -1.85 - ((n * 13) % 7) * 0.19, scale: 0.96 + ((n * 3) % 4) * 0.09 });
-    }
-    if (n % 6 === 2) {
-      const pRight = propKeys[(n * 11 + 1) % propKeys.length];
-      seg.sprites.push({ key: pRight, offset: 1.85 + ((n * 17) % 7) * 0.19, scale: 0.96 + ((n * 5) % 4) * 0.09 });
-    }
-    // Distant scenic tree/rock line for deep horizon richness
-    if (n % 14 === 0) {
-      seg.sprites.push({ key: propKeys[0], offset: -3.55 - ((n * 19) % 5) * 0.28, scale: 1.26 });
-      seg.sprites.push({ key: propKeys[0], offset: 3.45 + ((n * 23) % 5) * 0.28, scale: 1.24 });
-    }
-
-    // Lively low/mid-height arcade trackside props right outside the curb!
-    if (n % 4 === 1) {
-      const kind = decorPool[(n * 5) % decorPool.length];
-      seg.decor.push({ kind, offset: -1.36 - (n % 3) * 0.14, side: -1 });
-    }
-    if (n % 4 === 3) {
-      const kind = decorPool[(n * 7 + 1) % decorPool.length];
-      seg.decor.push({ kind, offset: 1.36 + (n % 3) * 0.14, side: 1 });
-    }
-    // Scattered background vegetation tufts / rocks
-    if (n % 3 === 0) {
-      seg.decor.push({ kind: theme.groundTuft, offset: -2.45 - ((n * 3) % 5) * 0.22, side: -1 });
-      seg.decor.push({ kind: theme.groundTuft, offset: 2.45 + ((n * 5) % 5) * 0.22, side: 1 });
-    }
-    // Sharp-curve chevron warning boards!
-    if (Math.abs(seg.curve) >= 2.0 && n % 6 === 0) {
-      if (seg.curve > 0) {
-        seg.decor.push({ kind: "chevronRight", offset: -1.28, side: -1 });
-      } else {
-        seg.decor.push({ kind: "chevronLeft", offset: 1.28, side: 1 });
-      }
-    }
-  }
-
-  // Place Bounty Crates across full road rows
-  const totalSegs = segments.length;
-  for (let i = 0; i < theme.crateRows.length; i++) {
-    const rowIdx = Math.floor(theme.crateRows[i] * totalSegs);
-    const lanes = [-0.52, 0, 0.52];
-    for (let l = 0; l < lanes.length; l++) {
-      if (segments[rowIdx]) {
-        segments[rowIdx].pickups.push({ type: "crate", offset: lanes[l], respawnTimer: 0 });
-      }
-    }
-  }
-
-  // Place glowing gold Coin arcs
-  for (let i = 0; i < theme.coinArcs.length; i++) {
-    const [frac, lane, count] = theme.coinArcs[i];
-    const startIdx = Math.floor(frac * totalSegs);
-    for (let c = 0; c < count; c++) {
-      const s = segments[(startIdx + c * 3) % totalSegs];
-      s.pickups.push({ type: "coin", offset: lane, respawnTimer: 0 });
-    }
-  }
-
-  // Place animated Turbo Boost Pads
-  for (let i = 0; i < theme.boostPads.length; i++) {
-    const [frac, lane] = theme.boostPads[i];
-    const idx = Math.floor(frac * totalSegs);
-    for (let k = 0; k < 3; k++) {
-      const s = segments[(idx + k) % totalSegs];
-      s.boostPad = { offset: lane, width: 0.34 };
-    }
-  }
-
-  return segments;
-}
 
 window.TTK.TRACK_DEFS = [
   {
@@ -198,39 +27,45 @@ window.TTK.TRACK_DEFS = [
     name: "Sunburst Cove",
     subtitle: "Pantai Tropis Cepat",
     difficulty: 1,
+    accent: "#ffb62e",
     skyKey: "cove",
     tileKey: "cove",
-    weather: "sparkle",
-    accent: "#28b8ff",
-    props: ["palm-tree"],
-    decorTypes: ["tireStack", "barrel", "umbrella", "flag"],
-    groundTuft: "bush",
-    fogColor: "rgba(255, 224, 178, 0.36)",
+    weather: "pollen",
     skyTint: "#6dcbf5",
     groundFallback: "#f0d394",
-    bgmTempo: 138,
-    bgmRoot: 261.63, // C4 bright tropical
+    fogColor: "rgba(255,224,178,0.36)",
     colors: {
-      light: { road: "#5f6875", grass: "#2db37a", rumble: "#ff5c4d", lane: "#fff6d8", fleck: "#229664" },
-      dark:  { road: "#525b67", grass: "#239d69", rumble: "#fff8eb", lane: null,      fleck: "#1b8054" }
+      light: { grass: "#2db37a", road: "#5f6875", rumble: "#ff5c4d", lane: "#fff6d8" },
+      dark: { grass: "#239d69", road: "#525b67", rumble: "#fff8eb", lane: null }
     },
     layout: [
-      [18, 22, 18, 0, 0],
-      [20, 30, 20, 2.2, 8],
-      [15, 18, 15, 0, -6],
-      [22, 32, 22, -2.5, 4],
-      [16, 20, 16, 1.4, -6],
-      [20, 34, 20, 3.0, 12],
-      [16, 22, 16, -2.2, -10],
-      [18, 28, 18, -3.1, -4],
-      [14, 20, 14, 1.8, 6]
+      [18, 22, 18, 0, 0], [20, 30, 20, 2.2, 8], [15, 18, 15, 0, -6],
+      [22, 32, 22, -2.5, 4], [16, 20, 16, 1.4, -6], [20, 34, 20, 3.0, 12],
+      [16, 22, 16, -2.2, -10], [18, 28, 18, -3.1, -4], [14, 20, 14, 1.8, 6]
     ],
-    crateRows: [0.11, 0.34, 0.59, 0.83],
-    coinArcs: [
-      [0.05, 0.0, 4], [0.22, 0.35, 5], [0.45, -0.35, 4], [0.68, 0.0, 5], [0.89, -0.25, 4]
+    props: [
+      { key: "palm-tree", side: -1, mod: 5, rem: 0 },
+      { key: "palm-tree", side: 1, mod: 6, rem: 2 },
+      { key: "palm-tree", distant: true, mod: 17, rem: 0 }
     ],
     boostPads: [
-      [0.16, 0.0], [0.42, 0.32], [0.64, -0.32], [0.91, 0.0]
+      { at: 0.16, offset: 0, width: 0.34 },
+      { at: 0.42, offset: 0.32, width: 0.34 },
+      { at: 0.64, offset: -0.32, width: 0.34 },
+      { at: 0.91, offset: 0, width: 0.34 }
+    ],
+    coinArcs: [
+      { at: 0.05, offset: 0, count: 4 },
+      { at: 0.22, offset: 0.35, count: 5 },
+      { at: 0.45, offset: -0.35, count: 4 },
+      { at: 0.68, offset: 0, count: 5 },
+      { at: 0.89, offset: -0.25, count: 4 }
+    ],
+    crateRows: [
+      { at: 0.11, offsets: [-0.52, 0, 0.52] },
+      { at: 0.34, offsets: [-0.52, 0, 0.52] },
+      { at: 0.59, offsets: [-0.52, 0, 0.52] },
+      { at: 0.83, offsets: [-0.52, 0, 0.52] }
     ]
   },
   {
@@ -238,39 +73,47 @@ window.TTK.TRACK_DEFS = [
     name: "Cinder Canyon",
     subtitle: "Ngarai Senja Berliku",
     difficulty: 2,
+    accent: "#ff6b35",
     skyKey: "canyon",
     tileKey: "canyon",
     weather: "embers",
-    accent: "#ff7e29",
-    props: ["cactus-rock"],
-    decorTypes: ["barrel", "tireStack", "fence", "flag"],
-    groundTuft: "desertRock",
-    fogColor: "rgba(255, 150, 92, 0.34)",
     skyTint: "#d96c45",
     groundFallback: "#b85535",
-    bgmTempo: 146,
-    bgmRoot: 220.0, // A3 punchy canyon rock
+    fogColor: "rgba(255,150,92,0.34)",
     colors: {
-      light: { road: "#5a4b49", grass: "#c9663c", rumble: "#ffb703", lane: "#ffe4b5", fleck: "#a84f2b" },
-      dark:  { road: "#4b3e3c", grass: "#b35430", rumble: "#3b231d", lane: null,      fleck: "#944020" }
+      light: { grass: "#c9663c", road: "#5a4b49", rumble: "#ffb703", lane: "#ffe4b5" },
+      dark: { grass: "#b35430", road: "#4b3e3c", rumble: "#3b231d", lane: null }
     },
     layout: [
-      [16, 18, 16, 0, 0],
-      [18, 30, 18, -3.6, 14],
-      [14, 16, 14, 3.8, -10],
-      [20, 34, 20, 2.8, 18],
-      [16, 20, 16, -4.2, -16],
-      [18, 28, 18, 0, 12],
-      [18, 32, 18, -3.5, -14],
-      [16, 24, 16, 4.0, 6],
-      [14, 18, 14, -2.0, -4]
+      [16, 18, 16, 0, 0], [18, 30, 18, -3.6, 14], [14, 16, 14, 3.8, -10],
+      [20, 34, 20, 2.8, 18], [16, 20, 16, -4.2, -16], [18, 28, 18, 0, 12],
+      [18, 32, 18, -3.5, -14], [16, 24, 16, 4.0, 6], [14, 18, 14, -2.0, -4]
     ],
-    crateRows: [0.09, 0.29, 0.51, 0.72, 0.88],
-    coinArcs: [
-      [0.04, -0.3, 4], [0.19, 0.4, 5], [0.39, -0.4, 5], [0.58, 0.25, 4], [0.79, 0.0, 5]
+    props: [
+      { key: "cactus-rock", side: -1, mod: 5, rem: 0 },
+      { key: "cactus-rock", side: 1, mod: 6, rem: 2 },
+      { key: "cactus-rock", distant: true, mod: 17, rem: 0 }
     ],
     boostPads: [
-      [0.14, -0.25], [0.35, 0.3], [0.55, 0.0], [0.76, -0.3], [0.92, 0.22]
+      { at: 0.14, offset: -0.25, width: 0.34 },
+      { at: 0.35, offset: 0.3, width: 0.34 },
+      { at: 0.55, offset: 0, width: 0.34 },
+      { at: 0.76, offset: -0.3, width: 0.34 },
+      { at: 0.92, offset: 0.22, width: 0.34 }
+    ],
+    coinArcs: [
+      { at: 0.04, offset: -0.3, count: 4 },
+      { at: 0.19, offset: 0.4, count: 5 },
+      { at: 0.39, offset: -0.4, count: 5 },
+      { at: 0.58, offset: 0.25, count: 4 },
+      { at: 0.79, offset: 0, count: 5 }
+    ],
+    crateRows: [
+      { at: 0.09, offsets: [-0.52, 0, 0.52] },
+      { at: 0.29, offsets: [-0.52, 0, 0.52] },
+      { at: 0.51, offsets: [-0.52, 0, 0.52] },
+      { at: 0.72, offsets: [-0.52, 0, 0.52] },
+      { at: 0.88, offsets: [-0.52, 0, 0.52] }
     ]
   },
   {
@@ -278,51 +121,188 @@ window.TTK.TRACK_DEFS = [
     name: "Frostbite Citadel",
     subtitle: "Benteng Es Aurora",
     difficulty: 3,
+    accent: "#37c8e8",
     skyKey: "frost",
     tileKey: "frost",
     weather: "snow",
-    accent: "#4ce8ff",
-    props: ["snow-pine"],
-    decorTypes: ["iceCrystal", "lampPost", "tireStack", "flag"],
-    groundTuft: "snowMound",
-    fogColor: "rgba(130, 224, 255, 0.30)",
     skyTint: "#1c4069",
     groundFallback: "#c9e6f5",
-    bgmTempo: 152,
-    bgmRoot: 293.66, // D4 crisp arctic synth
+    fogColor: "rgba(130,224,255,0.30)",
     colors: {
-      light: { road: "#455a75", grass: "#c7e4f2", rumble: "#3ce5ff", lane: "#e8fbff", fleck: "#a8d2e8" },
-      dark:  { road: "#394a63", grass: "#aecfe3", rumble: "#ffffff", lane: null,      fleck: "#90bed8" }
+      light: { grass: "#c7e4f2", road: "#455a75", rumble: "#3ce5ff", lane: "#e8fbff" },
+      dark: { grass: "#aecfe3", road: "#394a63", rumble: "#ffffff", lane: null }
     },
     layout: [
-      [14, 16, 14, 0, 0],
-      [18, 28, 18, 4.1, 16],
-      [16, 24, 16, -4.4, -14],
-      [14, 18, 14, 3.6, 10],
-      [20, 34, 20, -4.6, -18],
-      [14, 20, 14, 0, 16],
-      [18, 30, 18, 4.2, -12],
-      [16, 26, 16, -3.8, 10],
-      [18, 22, 18, 2.5, -10]
+      [14, 16, 14, 0, 0], [18, 28, 18, 4.1, 16], [16, 24, 16, -4.4, -14],
+      [14, 18, 14, 3.6, 10], [20, 34, 20, -4.6, -18], [14, 20, 14, 0, 16],
+      [18, 30, 18, 4.2, -12], [16, 26, 16, -3.8, 10], [18, 22, 18, 2.5, -10]
     ],
-    crateRows: [0.10, 0.27, 0.47, 0.67, 0.85],
-    coinArcs: [
-      [0.05, 0.35, 4], [0.21, -0.38, 5], [0.41, 0.35, 4], [0.61, 0.0, 5], [0.80, -0.3, 4]
+    props: [
+      { key: "snow-pine", side: -1, mod: 5, rem: 0 },
+      { key: "snow-pine", side: 1, mod: 6, rem: 2 },
+      { key: "snow-pine", distant: true, mod: 17, rem: 0 }
     ],
     boostPads: [
-      [0.13, 0.0], [0.31, -0.3], [0.50, 0.3], [0.69, 0.0], [0.89, 0.25]
+      { at: 0.13, offset: 0, width: 0.34 },
+      { at: 0.31, offset: -0.3, width: 0.34 },
+      { at: 0.50, offset: 0.3, width: 0.34 },
+      { at: 0.69, offset: 0, width: 0.34 },
+      { at: 0.89, offset: 0.25, width: 0.34 }
+    ],
+    coinArcs: [
+      { at: 0.05, offset: 0.35, count: 4 },
+      { at: 0.21, offset: -0.38, count: 5 },
+      { at: 0.41, offset: 0.35, count: 4 },
+      { at: 0.61, offset: 0, count: 5 },
+      { at: 0.80, offset: -0.3, count: 4 }
+    ],
+    crateRows: [
+      { at: 0.10, offsets: [-0.52, 0, 0.52] },
+      { at: 0.27, offsets: [-0.52, 0, 0.52] },
+      { at: 0.47, offsets: [-0.52, 0, 0.52] },
+      { at: 0.67, offsets: [-0.52, 0, 0.52] },
+      { at: 0.85, offsets: [-0.52, 0, 0.52] }
     ]
   }
 ];
 
+function easeIn(t) {
+  return t * t;
+}
+
+function easeInOut(t) {
+  return t * t * (3 - 2 * t);
+}
+
 window.TTK.buildTrack = function buildTrack(trackId) {
-  const def = window.TTK.TRACK_DEFS.find((t) => t.id === trackId) || window.TTK.TRACK_DEFS[0];
-  const segments = buildTrackSegments(def);
-  const minimapPoints = buildMinimapPoints(segments);
-  return {
-    def: def,
-    segments: segments,
-    minimapPoints: minimapPoints,
-    trackLength: segments.length * window.TTK.ROAD_CONFIG.segmentLength
-  };
+  const def = window.TTK.TRACK_DEFS.find((t) => t.id === trackId)
+    || window.TTK.TRACK_DEFS[0];
+  const cfg = window.TTK.ROAD_CONFIG;
+  const segLen = cfg.segmentLength;
+
+  /* Ketinggian di setiap titik batas segmen. Curve masuk dengan
+     easeIn selama enter, penuh selama hold, keluar dengan
+     easeInOut selama leave; ketinggian bertransisi easeInOut
+     sepanjang seluruh ruas menuju startY + height * segLen. */
+  const heights = [0];
+  const curves = [];
+  let y = 0;
+  for (const [enter, hold, leave, curve, height] of def.layout) {
+    const sectionTotal = enter + hold + leave;
+    const startY = y;
+    const endY = y + height * segLen;
+    let done = 0;
+    const pushSection = (count, curveAt) => {
+      for (let i = 0; i < count; i++) {
+        curves.push(curveAt(i));
+        done++;
+        heights.push(startY + (endY - startY) * easeInOut(done / sectionTotal));
+      }
+    };
+    pushSection(enter, (i) => curve * easeIn(i / enter));
+    pushSection(hold, () => curve);
+    pushSection(leave, (i) => curve * (1 - easeInOut(i / leave)));
+    y = endY;
+  }
+  /* Ruas penutup: 30 segmen lurus yang menurunkan ketinggian
+     kembali ke nol supaya sambungan lap mulus. */
+  for (let i = 1; i <= 30; i++) {
+    curves.push(0);
+    heights.push(y + (0 - y) * easeInOut(i / 30));
+  }
+
+  const total = curves.length;
+  const segments = [];
+  for (let i = 0; i < total; i++) {
+    const band = Math.floor(i / cfg.rumbleLength) % 2 === 0;
+    segments.push({
+      index: i,
+      curve: curves[i],
+      p1: {
+        world: { y: heights[i], z: i * segLen },
+        camera: {},
+        screen: {}
+      },
+      p2: {
+        world: { y: heights[i + 1], z: (i + 1) * segLen },
+        camera: {},
+        screen: {}
+      },
+      color: band ? def.colors.light : def.colors.dark,
+      sprites: [],
+      pickups: [],
+      cars: [],
+      boostPad: null,
+      clip: 0
+    });
+  }
+
+  /* Properti pinggir jalan, deterministik per indeks segmen n:
+     kiri n%5==0, kanan n%6==2, dan pasangan jauh n%17==0. */
+  for (let n = 0; n < total; n++) {
+    for (const rule of def.props) {
+      if (n % rule.mod !== rule.rem) continue;
+      if (rule.distant) {
+        segments[n].sprites.push({
+          key: rule.key,
+          offset: -3.4 - ((n * 19) % 5) * 0.25,
+          scale: 1.24
+        });
+        segments[n].sprites.push({
+          key: rule.key,
+          offset: 3.3 + ((n * 23) % 5) * 0.25,
+          scale: 1.22
+        });
+      } else if (rule.side < 0) {
+        segments[n].sprites.push({
+          key: rule.key,
+          offset: -1.78 - ((n * 13) % 7) * 0.18,
+          scale: 0.96 + ((n * 3) % 4) * 0.09
+        });
+      } else {
+        segments[n].sprites.push({
+          key: rule.key,
+          offset: 1.78 + ((n * 17) % 7) * 0.18,
+          scale: 0.96 + ((n * 5) % 4) * 0.09
+        });
+      }
+    }
+  }
+
+  /* Koin melengkung mengikuti garis balap. */
+  for (const arc of def.coinArcs) {
+    const start = Math.round(arc.at * total);
+    for (let n = 0; n < arc.count; n++) {
+      const idx = (start + n * 3) % total;
+      segments[idx].pickups.push({
+        type: "coin",
+        offset: arc.offset,
+        respawnTimer: 0
+      });
+    }
+  }
+
+  /* Baris kotak hadiah melintang jalan. */
+  for (const row of def.crateRows) {
+    for (const offset of row.offsets) {
+      segments[Math.round(row.at * total) % total].pickups.push({
+        type: "crate",
+        offset,
+        respawnTimer: 0
+      });
+    }
+  }
+
+  /* Pad boost tiga segmen berturut-turut. */
+  for (const pad of def.boostPads) {
+    const start = Math.round(pad.at * total);
+    for (let n = 0; n < 3; n++) {
+      segments[(start + n) % total].boostPad = {
+        offset: pad.offset,
+        width: pad.width
+      };
+    }
+  }
+
+  return { def, segments, trackLength: total * segLen };
 };

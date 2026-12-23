@@ -1,4 +1,6 @@
-/* Tiba-tiba Kart — 7 power-up items + Juiced 10-coin upgrades (custom canvas icons, zero OS emoji) */
+/* Tiba-tiba Kart — Tujuh item kotak hadiah.
+   Kumpulkan 10 koin dan item berikutnya jadi versi "juiced":
+   lebih lama, lebih lebar, atau mengejar target sendiri. */
 window.TTK = window.TTK || {};
 
 window.TTK.ITEMS = {
@@ -6,83 +8,78 @@ window.TTK.ITEMS = {
     id: "turbo",
     name: "Turbo Botol",
     juicedName: "Nitro Dewa",
-    color: "#ff6b1a",
-    accent: "#4ce8ff",
-    desc: "Semburan kecepatan instan & api knalpot ganda!"
+    icon: "🚀",
+    color: "#4ce8ff",
+    desc: "Semburan kecepatan instan!"
   },
   rocket: {
     id: "rocket",
     name: "Roket Cabai",
     juicedName: "Roket Pencari",
-    color: "#ff3344",
-    accent: "#ffe14d",
-    desc: "Tembak roket cabai lurus (Juiced: kejar lawan!)."
-  },
-  slick: {
-    id: "slick",
-    name: "Minyak Pisang",
-    juicedName: "Banjir Minyak",
-    color: "#f5c41a",
-    accent: "#2d1e12",
-    desc: "Tinggalkan jebakan minyak + kulit pisang licin."
-  },
-  shield: {
-    id: "shield",
-    name: "Perisai Gelembung",
-    juicedName: "Kubah Baja",
-    color: "#33d6ff",
-    accent: "#ffffff",
-    desc: "Kubah gelembung tangkis serangan (Juiced: lebih lama!)."
+    icon: "🌶️",
+    color: "#ff5544",
+    desc: "Tembak lurus (Juiced: kejar lawan!)."
   },
   bomb: {
     id: "bomb",
     name: "Bom Nanas",
     juicedName: "Mega Nanas",
+    icon: "💣",
     color: "#ff9900",
-    accent: "#3cc448",
-    desc: "Ledakan gelombang kejut area di depan kart!"
+    desc: "Ledakan area di depan kart!"
   },
-  zap: {
-    id: "zap",
-    name: "Petir Tiba-tiba",
-    juicedName: "Badai Petir",
-    color: "#ffe135",
-    accent: "#7df9ff",
-    desc: "Sambaran petir langit ke seluruh rival di lintasan!"
+  slick: {
+    id: "slick",
+    name: "Minyak Pisang",
+    juicedName: "Banjir Minyak",
+    icon: "🍌",
+    color: "#f5c41a",
+    desc: "Tinggalkan jebakan licin di belakang."
+  },
+  shield: {
+    id: "shield",
+    name: "Perisai Gelembung",
+    juicedName: "Kubah Baja",
+    icon: "🛡️",
+    color: "#33d6ff",
+    desc: "Tangkis serangan (Juiced: bisa tabrak!)."
   },
   warp: {
     id: "warp",
     name: "Bintang Warp",
     juicedName: "Kombo Warp",
-    color: "#ff55dd",
-    accent: "#78fff1",
-    desc: "Kebal pelangi, bayangan cepat & menerobos lawan!"
+    icon: "⭐",
+    color: "#ff66ee",
+    desc: "Kebal & melaju cepat menerobos!"
+  },
+  zap: {
+    id: "zap",
+    name: "Petir Tiba-tiba",
+    juicedName: "Badai Petir",
+    icon: "⚡",
+    color: "#ffe135",
+    desc: "Sengat semua rival di lintasan!"
   }
 };
 
-/** Weighted item pool based on current race rank (1 = leader, 4 = last). */
+/* Undian item sadar posisi: pemimpin dapat alat bertahan, yang
+   tertinggal dapat alat kejar. Bobot per peringkat 1..4. */
+const ITEM_WEIGHTS = {
+  1: { turbo: 3, rocket: 2, bomb: 2, slick: 5, shield: 5, warp: 0, zap: 0 },
+  2: { turbo: 4, rocket: 4, bomb: 3, slick: 3, shield: 3, warp: 1, zap: 1 },
+  3: { turbo: 4, rocket: 4, bomb: 3, slick: 2, shield: 2, warp: 3, zap: 2 },
+  4: { turbo: 4, rocket: 3, bomb: 2, slick: 1, shield: 2, warp: 5, zap: 4 }
+};
+
 window.TTK.pickRandomItem = function pickRandomItem(rank) {
-  const pools = {
-    1: [
-      ["slick", 34], ["shield", 28], ["bomb", 18], ["turbo", 16], ["rocket", 4]
-    ],
-    2: [
-      ["turbo", 26], ["rocket", 26], ["slick", 18], ["shield", 16], ["bomb", 14]
-    ],
-    3: [
-      ["turbo", 26], ["rocket", 24], ["bomb", 16], ["warp", 14], ["shield", 10], ["zap", 10]
-    ],
-    4: [
-      ["warp", 28], ["turbo", 22], ["zap", 22], ["rocket", 18], ["bomb", 10]
-    ]
-  };
-  const list = pools[Math.max(1, Math.min(4, rank))];
+  const table = ITEM_WEIGHTS[Math.max(1, Math.min(4, rank || 2))];
   let total = 0;
-  for (let i = 0; i < list.length; i++) total += list[i][1];
+  for (const id in table) total += table[id];
+
   let roll = Math.random() * total;
-  for (let i = 0; i < list.length; i++) {
-    roll -= list[i][1];
-    if (roll <= 0) return list[i][0];
+  for (const id in table) {
+    roll -= table[id];
+    if (roll < 0) return id;
   }
-  return list[0][0];
+  return "turbo";
 };
