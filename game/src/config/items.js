@@ -1,4 +1,6 @@
-/* Tiba-tiba Kart — 7 power-up items + Juiced 10-coin upgrades */
+/* Tiba-tiba Kart — Tujuh item kotak hadiah.
+   Kumpulkan 10 koin dan item berikutnya jadi versi "juiced":
+   lebih lama, lebih lebar, atau mengejar target sendiri. */
 window.TTK = window.TTK || {};
 
 window.TTK.ITEMS = {
@@ -7,7 +9,7 @@ window.TTK.ITEMS = {
     name: "Turbo Botol",
     juicedName: "Nitro Dewa",
     icon: "🚀",
-    color: "#ff6b1a",
+    color: "#4ce8ff",
     desc: "Semburan kecepatan instan!"
   },
   rocket: {
@@ -15,8 +17,16 @@ window.TTK.ITEMS = {
     name: "Roket Cabai",
     juicedName: "Roket Pencari",
     icon: "🌶️",
-    color: "#ff3344",
+    color: "#ff5544",
     desc: "Tembak lurus (Juiced: kejar lawan!)."
+  },
+  bomb: {
+    id: "bomb",
+    name: "Bom Nanas",
+    juicedName: "Mega Nanas",
+    icon: "💣",
+    color: "#ff9900",
+    desc: "Ledakan area di depan kart!"
   },
   slick: {
     id: "slick",
@@ -34,13 +44,13 @@ window.TTK.ITEMS = {
     color: "#33d6ff",
     desc: "Tangkis serangan (Juiced: bisa tabrak!)."
   },
-  bomb: {
-    id: "bomb",
-    name: "Bom Nanas",
-    juicedName: "Mega Nanas",
-    icon: "💣",
-    color: "#ff9900",
-    desc: "Ledakan area di depan kart!"
+  warp: {
+    id: "warp",
+    name: "Bintang Warp",
+    juicedName: "Kombo Warp",
+    icon: "⭐",
+    color: "#ff66ee",
+    desc: "Kebal & melaju cepat menerobos!"
   },
   zap: {
     id: "zap",
@@ -49,40 +59,27 @@ window.TTK.ITEMS = {
     icon: "⚡",
     color: "#ffe135",
     desc: "Sengat semua rival di lintasan!"
-  },
-  warp: {
-    id: "warp",
-    name: "Bintang Warp",
-    juicedName: "Kombo Warp",
-    icon: "⭐",
-    color: "#ff55dd",
-    desc: "Kebal & melaju cepat menerobos!"
   }
 };
 
-/** Weighted item pool based on current race rank (1 = leader, 4 = last). */
+/* Undian item sadar posisi: pemimpin dapat alat bertahan, yang
+   tertinggal dapat alat kejar. Bobot per peringkat 1..4. */
+const ITEM_WEIGHTS = {
+  1: { turbo: 3, rocket: 2, bomb: 2, slick: 5, shield: 5, warp: 0, zap: 0 },
+  2: { turbo: 4, rocket: 4, bomb: 3, slick: 3, shield: 3, warp: 1, zap: 1 },
+  3: { turbo: 4, rocket: 4, bomb: 3, slick: 2, shield: 2, warp: 3, zap: 2 },
+  4: { turbo: 4, rocket: 3, bomb: 2, slick: 1, shield: 2, warp: 5, zap: 4 }
+};
+
 window.TTK.pickRandomItem = function pickRandomItem(rank) {
-  const pools = {
-    1: [
-      ["slick", 34], ["shield", 28], ["bomb", 18], ["turbo", 16], ["rocket", 4]
-    ],
-    2: [
-      ["turbo", 26], ["rocket", 26], ["slick", 18], ["shield", 16], ["bomb", 14]
-    ],
-    3: [
-      ["turbo", 28], ["rocket", 24], ["bomb", 16], ["warp", 14], ["shield", 10], ["zap", 8]
-    ],
-    4: [
-      ["warp", 28], ["turbo", 24], ["zap", 20], ["rocket", 18], ["bomb", 10]
-    ]
-  };
-  const list = pools[Math.max(1, Math.min(4, rank))];
+  const table = ITEM_WEIGHTS[Math.max(1, Math.min(4, rank || 2))];
   let total = 0;
-  for (let i = 0; i < list.length; i++) total += list[i][1];
+  for (const id in table) total += table[id];
+
   let roll = Math.random() * total;
-  for (let i = 0; i < list.length; i++) {
-    roll -= list[i][1];
-    if (roll <= 0) return list[i][0];
+  for (const id in table) {
+    roll -= table[id];
+    if (roll < 0) return id;
   }
-  return list[0][0];
+  return "turbo";
 };
