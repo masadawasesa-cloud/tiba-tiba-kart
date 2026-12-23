@@ -1,6 +1,4 @@
-/* Tiba-tiba Kart — Tujuh item kotak hadiah.
-   Kumpulkan 10 koin dan item berikutnya jadi versi "juiced":
-   lebih lama, lebih lebar, atau mengejar target sendiri. */
+/* Tiba-tiba Kart — 7 power-up items + Juiced 10-coin upgrades */
 window.TTK = window.TTK || {};
 
 window.TTK.ITEMS = {
@@ -9,24 +7,16 @@ window.TTK.ITEMS = {
     name: "Turbo Botol",
     juicedName: "Nitro Dewa",
     icon: "🚀",
-    color: "#4ce8ff",
-    desc: "Semburan boost lurus. Juiced: tier tertinggi, lebih lama."
+    color: "#ff6b1a",
+    desc: "Semburan kecepatan instan!"
   },
   rocket: {
     id: "rocket",
     name: "Roket Cabai",
     juicedName: "Roket Pencari",
     icon: "🌶️",
-    color: "#ff5544",
-    desc: "Roket lurus ke depan. Juiced: mengunci pembalap di depan."
-  },
-  bomb: {
-    id: "bomb",
-    name: "Bom Nanas",
-    juicedName: "Mega Nanas",
-    icon: "🍍",
-    color: "#ff9900",
-    desc: "Ledakan besar di depan kart. Juiced: radius jauh lebih lebar."
+    color: "#ff3344",
+    desc: "Tembak lurus (Juiced: kejar lawan!)."
   },
   slick: {
     id: "slick",
@@ -34,7 +24,7 @@ window.TTK.ITEMS = {
     juicedName: "Banjir Minyak",
     icon: "🍌",
     color: "#f5c41a",
-    desc: "Jebakan licin di belakang. Juiced: tiga genangan sekaligus."
+    desc: "Tinggalkan jebakan licin di belakang."
   },
   shield: {
     id: "shield",
@@ -42,15 +32,15 @@ window.TTK.ITEMS = {
     juicedName: "Kubah Baja",
     icon: "🛡️",
     color: "#33d6ff",
-    desc: "Menangkis satu hantaman. Juiced: bertahan jauh lebih lama."
+    desc: "Tangkis serangan (Juiced: bisa tabrak!)."
   },
-  warp: {
-    id: "warp",
-    name: "Bintang Warp",
-    juicedName: "Kombo Warp",
-    icon: "⭐",
-    color: "#ff66ee",
-    desc: "Kebal dan ngebut, tabrak saja. Juiced: durasi ekstra panjang."
+  bomb: {
+    id: "bomb",
+    name: "Bom Nanas",
+    juicedName: "Mega Nanas",
+    icon: "💣",
+    color: "#ff9900",
+    desc: "Ledakan area di depan kart!"
   },
   zap: {
     id: "zap",
@@ -58,28 +48,41 @@ window.TTK.ITEMS = {
     juicedName: "Badai Petir",
     icon: "⚡",
     color: "#ffe135",
-    desc: "Menyambar semua lawan. Juiced: mereka ikut melambat."
+    desc: "Sengat semua rival di lintasan!"
+  },
+  warp: {
+    id: "warp",
+    name: "Bintang Warp",
+    juicedName: "Kombo Warp",
+    icon: "⭐",
+    color: "#ff55dd",
+    desc: "Kebal & melaju cepat menerobos!"
   }
 };
 
-/* Undian item sadar posisi: pemimpin dapat alat bertahan, yang
-   tertinggal dapat alat kejar. Bobot per peringkat 1..4. */
-const ITEM_WEIGHTS = {
-  1: { turbo: 3, rocket: 2, bomb: 2, slick: 5, shield: 5, warp: 0, zap: 0 },
-  2: { turbo: 4, rocket: 4, bomb: 3, slick: 3, shield: 3, warp: 1, zap: 1 },
-  3: { turbo: 4, rocket: 4, bomb: 3, slick: 2, shield: 2, warp: 3, zap: 2 },
-  4: { turbo: 4, rocket: 3, bomb: 2, slick: 1, shield: 2, warp: 5, zap: 4 }
-};
-
+/** Weighted item pool based on current race rank (1 = leader, 4 = last). */
 window.TTK.pickRandomItem = function pickRandomItem(rank) {
-  const table = ITEM_WEIGHTS[Math.max(1, Math.min(4, rank || 2))];
+  const pools = {
+    1: [
+      ["slick", 34], ["shield", 28], ["bomb", 18], ["turbo", 16], ["rocket", 4]
+    ],
+    2: [
+      ["turbo", 26], ["rocket", 26], ["slick", 18], ["shield", 16], ["bomb", 14]
+    ],
+    3: [
+      ["turbo", 28], ["rocket", 24], ["bomb", 16], ["warp", 14], ["shield", 10], ["zap", 8]
+    ],
+    4: [
+      ["warp", 28], ["turbo", 24], ["zap", 20], ["rocket", 18], ["bomb", 10]
+    ]
+  };
+  const list = pools[Math.max(1, Math.min(4, rank))];
   let total = 0;
-  for (const id in table) total += table[id];
-
+  for (let i = 0; i < list.length; i++) total += list[i][1];
   let roll = Math.random() * total;
-  for (const id in table) {
-    roll -= table[id];
-    if (roll < 0) return id;
+  for (let i = 0; i < list.length; i++) {
+    roll -= list[i][1];
+    if (roll <= 0) return list[i][0];
   }
-  return "turbo";
+  return list[0][0];
 };

@@ -1,352 +1,260 @@
-/* Tiba-tiba Kart — in-race HUD (canvas).
-   Title / select / pause / finish are DOM screens owned by main.js;
-   this module only draws the race overlay: position, lap, coins,
-   item slot, minimap + timer, speed, racer plate, banners, countdown. */
+/* Tiba-tiba Kart — Arcade HUD: rank, lap, speed, drift meter, coins, item slot, minimap, 3-2-1-GO */
 window.TTK = window.TTK || {};
 
-window.TTK.hudRenderer = (function createHudRenderer() {
-  "use strict";
+window.TTK.hudRenderer = {
+  ordinals: ["1ST", "2ND", "3RD", "4TH"],
 
-  var FONT = "'Trebuchet MS', system-ui, sans-serif";
-  var INK = "#ffffff";
-  var PANEL = "rgba(10, 18, 38, 0.62)";
-  var PANEL_EDGE = "rgba(255, 255, 255, 0.28)";
+  draw(ctx, width, height, state) {
+    const { player, karts, track, countdown, eventState, lapBanner, time } = state;
+    const laps = window.TTK.ROAD_CONFIG.laps;
 
-  // Minimap outline is derived once per track object and reused.
-  var mapCache = { track: null, points: null };
+    ctx.save();
 
-  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+    // 1. Top-Left: Position Badge + Lap Pill
+    const rankIdx = Math.max(0, Math.min(3, (player.rank || 1) - 1));
+    const rankCols = ["#ffd93b", "#dbe6f5", "#ff9e5e", "#9cb1c9"];
 
-  function panel(ctx, x, y, w, h, radius, fill, edge) {
-    var r = Math.min(radius, w / 2, h / 2);
+    // Rank badge backdrop
+    this.roundRect(ctx, 22, 20, 128, 86, 18, "rgba(12, 20, 40, 0.78)", rankCols[rankIdx], 3);
+    ctx.font = "900 50px 'Trebuchet MS', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#081020";
+    ctx.strokeText(this.ordinals[rankIdx], 86, 62);
+    ctx.fillStyle = rankCols[rankIdx];
+    ctx.fillText(this.ordinals[rankIdx], 86, 62);
+
+    // Lap pill
+    this.roundRect(ctx, 162, 24, 152, 42, 14, "rgba(12, 20, 40, 0.76)", "rgba(255,255,255,0.28)", 2);
+    ctx.font = "800 22px 'Trebuchet MS', system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#b8d0f2";
+    ctx.fillText("LAP", 178, 46);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(`${Math.min(laps, player.lap)} / ${laps}`, 300, 46);
+
+    // Coins pill (glows gold at 10 JUICED!)
+    const juiced = player.coins >= 10;
+    this.roundRect(
+      ctx, 162, 72, 152, 34, 12,
+      juiced ? "rgba(120, 74, 0, 0.88)" : "rgba(12, 20, 40, 0.76)",
+      juiced ? "#ffd93b" : "rgba(255, 217, 59, 0.55)",
+      2
+    );
+    ctx.fillStyle = "#ffd93b";
+    ctx.beginPath();
+    ctx.arc(182, 89, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = "900 18px 'Trebuchet MS', system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = juiced ? "#fff29e" : "#ffffff";
+    ctx.fillText(juiced ? `${player.coins} JUICED` : `${player.coins} / 10`, 199, 90);
+
+    // 2. Top-Center: Item Roulette Slot
+    const slotX = width / 2 - 44;
+    const slotY = 18;
+    const itemBorder = juiced ? "#ffd93b" : "rgba(255,255,255,0.65)";
+    this.roundRect(ctx, slotX, slotY, 88, 88, 20, "rgba(12, 20, 40, 0.82)", itemBorder, juiced ? 4 : 3);
+    if (player.rouletteTimer > 0) {
+      const keys = Object.keys(window.TTK.ITEMS);
+      const pick = window.TTK.ITEMS[keys[Math.floor(time * 16) % keys.length]];
+      ctx.font = "44px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pick.icon, width / 2, slotY + 46);
+    } else if (player.item) {
+      const info = window.TTK.ITEMS[player.item];
+      ctx.font = "46px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(info.icon, width / 2, slotY + 43);
+      ctx.font = "800 11px 'Trebuchet MS', system-ui, sans-serif";
+      ctx.fillStyle = juiced ? "#ffd93b" : "#dce8fa";
+      ctx.fillText("[E / ENTER]", width / 2, slotY + 76);
+    } else {
+      ctx.font = "700 12px 'Trebuchet MS', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(210, 224, 245, 0.5)";
+      ctx.fillText("ITEM", width / 2, slotY + 46);
+    }
+
+    // 3. Top-Right: Minimap + Race Time
+    this.drawMinimap(ctx, width - 166, 22, 144, 108, track, karts, player);
+
+    const mins = Math.floor(player.raceTime / 60);
+    const secs = Math.floor(player.raceTime % 60);
+    const ms = Math.floor((player.raceTime % 1) * 100);
+    const tStr = `${mins}:${String(secs).padStart(2, "0")}.${String(ms).padStart(2, "0")}`;
+    this.roundRect(ctx, width - 166, 138, 144, 30, 10, "rgba(12, 20, 40, 0.72)", "rgba(255,255,255,0.22)", 1.5);
+    ctx.font = "800 16px 'Trebuchet MS', monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e8f2ff";
+    ctx.fillText(tStr, width - 94, 154);
+
+    // 4. Bottom-Right: Speedometer + Drift Charge Bar
+    const kmh = Math.max(0, Math.round(player.speed * 0.54));
+    this.roundRect(ctx, width - 210, height - 108, 188, 86, 18, "rgba(12, 20, 40, 0.78)", "rgba(255,255,255,0.28)", 2);
+    ctx.font = "900 46px 'Trebuchet MS', system-ui, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillStyle = player.boostTimer > 0 || player.warpTimer > 0 ? "#4ce8ff" : "#ffffff";
+    ctx.fillText(`${kmh}`, width - 86, height - 66);
+    ctx.font = "800 16px 'Trebuchet MS', system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#9bb8df";
+    ctx.fillText("KM/H", width - 78, height - 56);
+
+    // Drift meter inside bottom-right card
+    const barX = width - 194, barY = height - 38, barW = 156, barH = 12;
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    this.roundRectPath(ctx, barX, barY, barW, barH, 6);
+    ctx.fill();
+    if (player.drifting && player.driftCharge > 0) {
+      const pct = Math.min(1, player.driftCharge / 2.65);
+      const col = player.driftTier >= 3 ? "#d84dff" : player.driftTier === 2 ? "#30d6ff" : "#ff9b1a";
+      ctx.fillStyle = col;
+      this.roundRectPath(ctx, barX, barY, barW * pct, barH, 6);
+      ctx.fill();
+    } else if (player.boostTimer > 0) {
+      ctx.fillStyle = "#3bf5ff";
+      this.roundRectPath(ctx, barX, barY, barW * Math.min(1, player.boostTimer / 1.5), barH, 6);
+      ctx.fill();
+    }
+
+    // 5. Bottom-Left: Active Racer & Passive pill
+    const r = player.racer;
+    this.roundRect(ctx, 22, height - 74, 240, 52, 14, "rgba(12, 20, 40, 0.72)", r.accent, 2);
+    ctx.font = "900 17px 'Trebuchet MS', system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = r.accentSoft;
+    ctx.fillText(`${r.name.toUpperCase()} · ${r.passiveName}`, 36, height - 54);
+    ctx.font = "700 12px 'Trebuchet MS', system-ui, sans-serif";
+    ctx.fillStyle = "rgba(220, 232, 250, 0.85)";
+    const shieldTxt = player.bumperShield > 0 ? "🛡️ Siap" : (player.offRoad ? "OFF-ROAD" : "A/D · SPACE Drift · E Item");
+    ctx.fillText(shieldTxt, 36, height - 35);
+
+    // 6. Active "TIBA-TIBA!" surprise twist banner
+    if (eventState && eventState.timer > 0) {
+      this.roundRect(ctx, width / 2 - 180, 118, 360, 40, 14, "rgba(204, 34, 102, 0.88)", "#ffd93b", 2.5);
+      ctx.font = "900 18px 'Trebuchet MS', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fff5a8";
+      ctx.fillText(`TIBA-TIBA! ${eventState.label}`, width / 2, 139);
+    }
+
+    // 7. Lap Banner ("FINAL LAP!" / "LAP 2")
+    if (lapBanner && lapBanner.timer > 0) {
+      ctx.save();
+      const a = Math.min(1, lapBanner.timer * 2);
+      ctx.globalAlpha = a;
+      ctx.font = "900 58px 'Trebuchet MS', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = "#081020";
+      ctx.strokeText(lapBanner.text, width / 2, height * 0.28);
+      ctx.fillStyle = lapBanner.color || "#ffd93b";
+      ctx.fillText(lapBanner.text, width / 2, height * 0.28);
+      ctx.restore();
+    }
+
+    // 8. Dramatic 3 - 2 - 1 - GO! Countdown Lights (sleek compact horizontal bar cleanly above the gantry!)
+    if (countdown && countdown.active) {
+      const val = countdown.display;
+      const isGo = val === "GO!";
+      const boxW = isGo ? 256 : 236;
+      const boxH = 66;
+      const bx = width / 2 - boxW / 2;
+      const by = 118;
+      this.roundRect(ctx, bx, by, boxW, boxH, 20, "rgba(10, 16, 34, 0.90)", isGo ? "#39ff88" : "#ffd93b", 4);
+
+      // 3 traffic lights on left side of pill
+      for (let i = 0; i < 3; i++) {
+        const lx = bx + 32 + i * 32;
+        const ly = by + boxH / 2;
+        const lit = isGo || (3 - i) >= countdown.step;
+        ctx.fillStyle = isGo ? "#2cff88" : (lit ? "#ff3b30" : "#2b3348");
+        ctx.beginPath();
+        ctx.arc(lx, ly, 10, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.font = "900 44px 'Trebuchet MS', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = isGo ? "#39ff88" : "#ffd93b";
+      ctx.fillText(val, bx + boxW - (isGo ? 64 : 52), by + boxH / 2 + 2);
+    }
+
+    ctx.restore();
+  },
+
+  drawMinimap(ctx, x, y, w, h, track, karts, player) {
+    this.roundRect(ctx, x, y, w, h, 14, "rgba(12, 20, 40, 0.72)", "rgba(255,255,255,0.28)", 2);
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const rx = w * 0.36;
+    const ry = h * 0.34;
+    const trackLen = track.trackLength;
+
+    // Ovalized circuit outline warped gently by track curve profile
+    ctx.strokeStyle = "rgba(220, 232, 250, 0.65)";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    const steps = 48;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      const a = f * Math.PI * 2 - Math.PI / 2;
+      const seg = track.segments[Math.floor(f * track.segments.length) % track.segments.length];
+      const wobble = 1 + (seg.curve || 0) * 0.04;
+      const px = cx + Math.cos(a) * rx * wobble;
+      const py = cy + Math.sin(a) * ry;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Start line tick
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(cx - 2, cy - ry - 5, 4, 10);
+
+    // Rival & player dots
+    for (let i = 0; i < karts.length; i++) {
+      const k = karts[i];
+      const f = ((k.z % trackLen) + trackLen) % trackLen / trackLen;
+      const a = f * Math.PI * 2 - Math.PI / 2;
+      const seg = track.segments[Math.floor(f * track.segments.length) % track.segments.length];
+      const wobble = 1 + (seg.curve || 0) * 0.04;
+      const px = cx + Math.cos(a) * rx * wobble;
+      const py = cy + Math.sin(a) * ry;
+      ctx.fillStyle = k.racer.accent;
+      ctx.strokeStyle = k.isPlayer ? "#ffffff" : "#081020";
+      ctx.lineWidth = k.isPlayer ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, k.isPlayer ? 6.5 : 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  },
+
+  roundRectPath(ctx, x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
     ctx.closePath();
+  },
+
+  roundRect(ctx, x, y, w, h, r, fill, stroke, lw) {
+    this.roundRectPath(ctx, x, y, w, h, r);
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-    if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.stroke(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
   }
-
-  // Bold label with a dark outline so it stays readable over sky and road.
-  function label(ctx, text, x, y, size, color, align) {
-    ctx.font = "900 " + size + "px " + FONT;
-    ctx.textAlign = align || "left";
-    ctx.textBaseline = "middle";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(6, 10, 24, 0.85)";
-    ctx.lineWidth = Math.max(3, size * 0.16);
-    ctx.strokeText(text, x, y);
-    ctx.fillStyle = color || INK;
-    ctx.fillText(text, x, y);
-  }
-
-  function ordinal(rank) {
-    return rank + (rank === 1 ? "ST" : rank === 2 ? "ND" : rank === 3 ? "RD" : "TH");
-  }
-
-  function formatTime(seconds) {
-    var t = Math.max(0, seconds || 0);
-    var m = Math.floor(t / 60);
-    var s = t - m * 60;
-    return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1);
-  }
-
-  /* ---- top-left: position / lap / coins / live standings ---- */
-  function drawPositionBlock(ctx, player, karts, totalLaps) {
-    var rank = clamp(player.rank || karts.length || 1, 1, 99);
-    var rankColor = rank === 1 ? "#ffd83d" : rank === 2 ? "#e8f2ff" : rank === 3 ? "#ffb37a" : "#ffffff";
-
-    panel(ctx, 16, 14, 196, 118, 16, PANEL, PANEL_EDGE);
-    label(ctx, ordinal(rank), 32, 52, 54, rankColor, "left");
-    label(ctx, "/ " + (karts.length || 4), 150, 66, 20, "rgba(255,255,255,0.75)", "left");
-
-    var lap = clamp(player.lap || 1, 1, totalLaps);
-    label(ctx, "LAP " + lap + "/" + totalLaps, 32, 102, 24, INK, "left");
-    if (lap === totalLaps) label(ctx, "FINAL!", 150, 102, 15, "#ff5c7c", "left");
-
-    // Coins: filled pips up to 10; a full row means items turn Juiced.
-    var coins = clamp(player.coins || 0, 0, 10);
-    label(ctx, "🪙 " + coins + "/10", 32, 152, 24, coins >= 10 ? "#ffd83d" : "#ffe9a8", "left");
-    for (var i = 0; i < 10; i++) {
-      ctx.beginPath();
-      ctx.arc(38 + i * 17, 176, 6, 0, Math.PI * 2);
-      ctx.fillStyle = i < coins ? "#ffd83d" : "rgba(255,255,255,0.22)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(6,10,24,0.55)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-    if (coins >= 10) label(ctx, "JUICED!", 216, 152, 17, "#ffd83d", "left");
-
-    // Compact standings so the player can see who is ahead / behind.
-    var sorted = karts.slice().sort(function (a, b) { return (a.rank || 9) - (b.rank || 9); });
-    panel(ctx, 16, 194, 196, 22 + sorted.length * 24, 12, "rgba(10,18,38,0.45)", null);
-    sorted.forEach(function (kart, idx) {
-      var y = 218 + idx * 24;
-      ctx.beginPath();
-      ctx.arc(36, y, 7, 0, Math.PI * 2);
-      ctx.fillStyle = (kart.racer && kart.racer.accent) || "#ffffff";
-      ctx.fill();
-      ctx.strokeStyle = kart.isPlayer ? "#ffffff" : "rgba(6,10,24,0.6)";
-      ctx.lineWidth = kart.isPlayer ? 3 : 1.5;
-      ctx.stroke();
-      label(ctx, (idx + 1) + ". " + ((kart.racer && kart.racer.name) || "?") + (kart.isPlayer ? "  ◀" : ""),
-        52, y, 17, kart.isPlayer ? "#ffd83d" : "rgba(255,255,255,0.88)", "left");
-    });
-  }
-
-  /* ---- top-center: item slot (empty / roulette / held, Juiced at 10 coins) ---- */
-  function drawItemSlot(ctx, width, player, time) {
-    var w = 216, h = 82, x = width / 2 - w / 2, y = 14;
-    var items = window.TTK.ITEMS || {};
-    var juiced = (player.coins || 0) >= 10;
-    var info = null, spinning = false;
-
-    if (player.rouletteTimer > 0) {
-      var keys = Object.keys(items);
-      if (keys.length) info = items[keys[Math.floor(time * 14) % keys.length]];
-      spinning = true;
-    } else if (player.item) {
-      info = items[player.item] || null;
-    }
-
-    var edge = info ? info.color : PANEL_EDGE;
-    if (juiced && info && !spinning) {
-      ctx.save();
-      ctx.shadowColor = "#ffd83d";
-      ctx.shadowBlur = 18 + Math.sin(time * 8) * 6;
-      panel(ctx, x, y, w, h, 16, PANEL, "#ffd83d");
-      ctx.restore();
-    } else {
-      panel(ctx, x, y, w, h, 16, PANEL, edge);
-    }
-
-    if (!info) {
-      label(ctx, "🎁", x + 42, y + h / 2, 36, INK, "center");
-      label(ctx, "ITEM KOSONG", x + 76, y + 30, 17, "rgba(255,255,255,0.8)", "left");
-      label(ctx, "ambil peti hadiah!", x + 76, y + 56, 14, "rgba(255,255,255,0.55)", "left");
-      return;
-    }
-
-    var bob = spinning ? Math.sin(time * 30) * 3 : Math.sin(time * 4) * 2;
-    label(ctx, info.icon, x + 44, y + h / 2 + bob, 42, INK, "center");
-    var name = spinning ? "???" : (juiced && info.juicedName ? info.juicedName : info.name);
-    label(ctx, name, x + 80, y + 30, name.length > 14 ? 16 : 19, juiced && !spinning ? "#ffd83d" : INK, "left");
-    label(ctx, spinning ? "mengundi…" : (juiced ? "JUICED · tekan Space" : "tekan Space untuk pakai"),
-      x + 80, y + 57, 13, "rgba(255,255,255,0.65)", "left");
-  }
-
-  /* ---- top-right: minimap (outline integrated from segment curves) + timer ---- */
-  function minimapPoints(track) {
-    if (mapCache.track === track && mapCache.points) return mapCache.points;
-    var segments = (track && track.segments) || [];
-    var points = [];
-    var heading = -Math.PI / 2, px = 0, py = 0;
-    var minX = 0, maxX = 0, minY = 0, maxY = 0;
-    for (var i = 0; i < segments.length; i++) {
-      points.push({ x: px, y: py });
-      heading += (segments[i].curve || 0) * 0.011;
-      px += Math.cos(heading);
-      py += Math.sin(heading);
-      if (px < minX) minX = px; if (px > maxX) maxX = px;
-      if (py < minY) minY = py; if (py > maxY) maxY = py;
-    }
-    var spanX = Math.max(1, maxX - minX), spanY = Math.max(1, maxY - minY);
-    points.forEach(function (p) { p.x = (p.x - minX) / spanX; p.y = (p.y - minY) / spanY; });
-    mapCache = { track: track, points: points };
-    return points;
-  }
-
-  function drawMinimap(ctx, width, player, karts, track) {
-    var w = 172, h = 132, x = width - w - 16, y = 14;
-    panel(ctx, x, y, w, h + 58, 16, PANEL, PANEL_EDGE);
-    label(ctx, (track && track.def && track.def.name) || "Lintasan", x + w / 2, y + 16, 14,
-      (track && track.def && track.def.accent) || INK, "center");
-
-    var points = minimapPoints(track);
-    var mx = x + 16, my = y + 30, mw = w - 32, mh = h - 40;
-    if (points.length > 1) {
-      ctx.beginPath();
-      points.forEach(function (p, i) {
-        var sx = mx + p.x * mw, sy = my + p.y * mh;
-        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-      });
-      ctx.closePath();
-      ctx.strokeStyle = "rgba(255,255,255,0.85)";
-      ctx.lineWidth = 5;
-      ctx.lineJoin = "round";
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(20,32,60,0.9)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      // Start/finish tick.
-      label(ctx, "🏁", mx + points[0].x * mw, my + points[0].y * mh, 13, INK, "center");
-    }
-
-    var trackLength = (track && track.trackLength) || 1;
-    var segLen = (window.TTK.ROAD_CONFIG && window.TTK.ROAD_CONFIG.segmentLength) || 200;
-    karts.forEach(function (kart) {
-      if (!points.length) return;
-      var idx = Math.floor((((kart.z || 0) % trackLength) + trackLength) % trackLength / segLen);
-      var p = points[clamp(idx, 0, points.length - 1)];
-      ctx.beginPath();
-      ctx.arc(mx + p.x * mw, my + p.y * mh, kart.isPlayer ? 7 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = (kart.racer && kart.racer.accent) || "#ffffff";
-      ctx.fill();
-      ctx.strokeStyle = kart.isPlayer ? "#ffffff" : "rgba(6,10,24,0.7)";
-      ctx.lineWidth = kart.isPlayer ? 3 : 1.5;
-      ctx.stroke();
-    });
-
-    // Timer under the map; pause / mute are DOM buttons, mirrored as key hints.
-    label(ctx, "⏱ " + formatTime(player.raceTime), x + w / 2, y + h + 18, 22, INK, "center");
-    var muted = window.TTK.sound && window.TTK.sound.isMuted && window.TTK.sound.isMuted();
-    label(ctx, "⏸ P    " + (muted ? "🔇" : "🔊") + " M" +
-      (player.bestLap > 0 ? "   best " + formatTime(player.bestLap) : ""),
-      x + w / 2, y + h + 44, 13, "rgba(255,255,255,0.7)", "center");
-  }
-
-  /* ---- one banner at a time: lap banner first, then the TIBA-TIBA event.
-     Callouts (MINI-TURBO! / BOOST PAD! …) live in hitFeedback's own queue
-     lower on screen, so the two never overlap. ---- */
-  function drawBanner(ctx, width, eventState, lapBanner, time) {
-    var text = null, sub = null, color = "#ffd93b";
-    if (lapBanner && lapBanner.timer > 0 && lapBanner.text) {
-      text = lapBanner.text;
-      color = lapBanner.color || color;
-    } else if (eventState && eventState.timer > 8.5 && eventState.label) {
-      /* eventState.timer is the 12s effect duration; banner only
-         for its first beats, not the whole effect. */
-      text = "TIBA-TIBA!";
-      sub = eventState.label.replace(/^TIBA-TIBA:\s*/, "");
-      color = "#ffdf40";
-    }
-    if (!text) return;
-
-    var w = sub ? 380 : 320, h = sub ? 62 : 52;
-    var x = width / 2 - w / 2, y = 108;
-    var pulse = 1 + Math.sin(time * 10) * 0.02;
-    ctx.save();
-    ctx.translate(width / 2, y + h / 2);
-    ctx.scale(pulse, pulse);
-    ctx.translate(-width / 2, -(y + h / 2));
-    panel(ctx, x, y, w, h, 14, "rgba(24,10,44,0.78)", color);
-    label(ctx, text, width / 2, y + (sub ? 20 : h / 2), sub ? 26 : 30, color, "center");
-    if (sub) label(ctx, sub, width / 2, y + 46, 19, INK, "center");
-    ctx.restore();
-  }
-
-  /* ---- bottom-left: racer name + passive + active status ---- */
-  function drawRacerPlate(ctx, height, player) {
-    var racer = player.racer || {};
-    var w = 252, h = 76, x = 16, y = height - h - 16;
-    panel(ctx, x, y, w, h, 16, PANEL, racer.accent || PANEL_EDGE);
-    ctx.beginPath();
-    ctx.arc(x + 34, y + h / 2, 20, 0, Math.PI * 2);
-    ctx.fillStyle = racer.accent || "#ffffff";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    label(ctx, (racer.name || "?").charAt(0), x + 34, y + h / 2 + 1, 24, "#10182e", "center");
-    label(ctx, racer.name || "Pembalap", x + 66, y + 24, 22, INK, "left");
-    label(ctx, "✦ " + (racer.passiveName || ""), x + 66, y + 52, 15,
-      racer.accentSoft || "rgba(255,255,255,0.75)", "left");
-
-    var status = null, statusColor = INK;
-    if (player.spinTimer > 0) { status = "💫 PUSING!"; statusColor = "#ff8a7a"; }
-    else if (player.warpTimer > 0) { status = "⭐ WARP!"; statusColor = "#ff66ee"; }
-    else if (player.shieldTimer > 0) { status = "🛡️ PERISAI"; statusColor = "#33d6ff"; }
-    else if (player.boostTimer > 0) { status = "🔥 TURBO!"; statusColor = "#4ce8ff"; }
-    else if (player.offRoad) { status = "⚠ KELUAR JALAN"; statusColor = "#ffb020"; }
-    if (status) label(ctx, status, x + 6, y - 18, 18, statusColor, "left");
-
-    // Drift charge pips above the plate.
-    if (player.drifting || player.driftTier > 0) {
-      var tierColors = ["#ffb020", "#3bf5ff", "#e46eff"];
-      for (var i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.arc(x + 196 + i * 22, y - 18, 8, 0, Math.PI * 2);
-        ctx.fillStyle = i < player.driftTier ? tierColors[i] : "rgba(255,255,255,0.2)";
-        ctx.fill();
-        ctx.strokeStyle = "rgba(6,10,24,0.6)";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-    }
-  }
-
-  /* ---- bottom-right: speedometer ---- */
-  function drawSpeed(ctx, width, height, player) {
-    var w = 208, h = 96, x = width - w - 16, y = height - h - 16;
-    panel(ctx, x, y, w, h, 16, PANEL, PANEL_EDGE);
-    // kart speed units -> km/h (racer maxSpeed 295 reads as ~158 km/h)
-    var kmh = Math.max(0, Math.round((player.speed || 0) * 0.535));
-    var boosting = player.boostTimer > 0 || player.warpTimer > 0;
-    label(ctx, String(kmh), x + w - 76, y + 42, 52, boosting ? "#4ce8ff" : INK, "right");
-    label(ctx, "km/h", x + w - 62, y + 52, 18, "rgba(255,255,255,0.7)", "left");
-
-    var maxSpeed = (player.racer && player.racer.stats && player.racer.stats.maxSpeed) || 300;
-    var ratio = clamp((player.speed || 0) / maxSpeed, 0, 1.25);
-    panel(ctx, x + 16, y + h - 24, w - 32, 10, 5, "rgba(255,255,255,0.18)", null);
-    if (ratio > 0) {
-      panel(ctx, x + 16, y + h - 24, (w - 32) * Math.min(1, ratio), 10, 5,
-        boosting ? "#4ce8ff" : "#ffd83d", null);
-    }
-    if (boosting) label(ctx, "BOOST!", x + 16, y - 16, 16, "#4ce8ff", "left");
-  }
-
-  /* ---- countdown 3-2-1-GO with start lights ---- */
-  function drawCountdown(ctx, width, height, countdown) {
-    if (!countdown || !countdown.active || !countdown.display) return;
-    var isGo = countdown.display.indexOf("GO") === 0;
-    var cx = width / 2, cy = height * 0.42;
-
-    for (var i = 0; i < 3; i++) {
-      var lit = isGo || (3 - i) >= (countdown.step || 0);
-      ctx.beginPath();
-      ctx.arc(cx - 56 + i * 56, cy - 108, 20, 0, Math.PI * 2);
-      ctx.fillStyle = isGo ? "#39ff88" : (lit ? "#ff4444" : "rgba(20,26,44,0.75)");
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.85)";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-
-    /* main.js countdown carries t (3.6 -> 0.6 at GO) and step;
-       frac is progress through the current one-second beat. */
-    var frac = isFinite(countdown.t)
-      ? clamp(1 - ((countdown.t - 0.6) % 1), 0, 1) : 0;
-    var scale = 1.35 - 0.35 * clamp(frac, 0, 1);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(scale, scale);
-    label(ctx, countdown.display, 0, 0, isGo ? 104 : 128, isGo ? "#39ff88" : "#ffd83d", "center");
-    ctx.restore();
-    if (!isGo) label(ctx, "tahan ↑ / W untuk PERFECT START!", cx, cy + 96, 19,
-      "rgba(255,255,255,0.9)", "center");
-  }
-
-  function draw(ctx, width, height, state) {
-    if (!ctx || !state || !state.player) return;
-    var player = state.player;
-    var karts = state.karts || [player];
-    var totalLaps = (window.TTK.ROAD_CONFIG && window.TTK.ROAD_CONFIG.laps) || 3;
-    var time = state.time || 0;
-
-    ctx.save();
-    drawPositionBlock(ctx, player, karts, totalLaps);
-    drawItemSlot(ctx, width, player, time);
-    drawMinimap(ctx, width, player, karts, state.track);
-    drawBanner(ctx, width, state.eventState, state.lapBanner, time);
-    drawRacerPlate(ctx, height, player);
-    drawSpeed(ctx, width, height, player);
-    drawCountdown(ctx, width, height, state.countdown);
-    ctx.restore();
-  }
-
-  return { draw: draw };
-})();
+};
