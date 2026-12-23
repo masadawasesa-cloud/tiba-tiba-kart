@@ -9,11 +9,11 @@ Game balap kart arcade pseudo-3D **100% offline** (HTML5 Canvas + Vanilla JS mod
 
 ## Screenshots
 
-![Tiba-tiba Kart Cover](./screenshots/01-cover-canyon-rival-item.jpg)
+![Tiba-tiba Kart Cover](./screenshots/01-cover-canyon-final-lap-rival-item.jpg)
 
-| Grid & Rivals | Frostbite Items | Finish Gantry |
+| Grid Gantry & Rivals | Frostbite Rival & Item Boxes | Cove Rival & Item |
 |---|---|---|
-| ![Grid and rivals](./screenshots/02-grid-gantry-rivals.jpg) | ![Frostbite item boxes](./screenshots/03-frost-rivals-mini-turbo.jpg) | ![Finish gantry and star](./screenshots/04-cove-rival-item-boxes.jpg) |
+| ![Grid and rivals](./screenshots/02-grid-gantry-rivals.jpg) | ![Frostbite item boxes](./screenshots/03-frost-rival-item-boxes.jpg) | ![Cove rival and item](./screenshots/04-cove-rival-item.jpg) |
 
 ## Fitur Utama
 - **4 Pembalap + Pasif Unik:** Vex (*Nitro Liar*), Bram (*Bumper Besi*), Mina (*Ratu Tikungan*), Ziko (*Lompat Medan*).

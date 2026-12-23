@@ -1,205 +1,212 @@
-/* Tiba-tiba Kart — Manifest-driven HD kart sprite renderer + world props/pickups */
+/* Tiba-tiba Kart — kart sprite drawing from per-racer atlases.
+ *
+ * One entry point: drawKart(ctx, assets, kart, x, y, scale, hitFx)
+ *   x, y   screen anchor: horizontal centre, ground line under the kart
+ *   scale  1.0 == 320px wide (the atlas cell width). The player is drawn
+ *          by main.js at ~0.90; rivals get a perspective scale from the
+ *          track renderer, clamped so they never out-size the player.
+ *
+ * Frame choice comes from the kart state: drift > boost > turn > straight,
+ * two frames per row in window.SPRITE_MANIFESTS[racerId].frame_layout.rows.
+ */
 window.TTK = window.TTK || {};
 
-window.TTK.spriteRenderer = {
-  /**
-   * Draws a kart frame directly from manifest.frame_layout anchored at rear tires.
-   * Mirrors cleanly around center X so left/right turns never jump!
-   */
-  drawKart(ctx, assets, kart, x, y, scale, hitFx) {
-    const id = kart.racer.id;
-    const img = assets.atlases[id];
-    const manifest = window.SPRITE_MANIFESTS && window.SPRITE_MANIFESTS[id];
-    if (!img || !manifest) return;
+window.TTK.spriteRenderer = (function createSpriteRenderer() {
+  "use strict";
 
-    // Pick animation state row
-    let state = "straight";
-    let facing = 1;
-    if (kart.spinTimer > 0) {
-      state = "drift";
-      facing = Math.sin(kart.spinTimer * 18) >= 0 ? 1 : -1;
-    } else if (kart.boostTimer > 0 || kart.warpTimer > 0) {
-      state = "boost";
-      facing = kart.steerVisual < 0 ? -1 : 1;
-    } else if (kart.drifting) {
-      state = "drift";
-      facing = kart.driftDir >= 0 ? 1 : -1;
-    } else if (kart.steerVisual !== 0) {
-      state = "turn";
-      facing = kart.steerVisual >= 0 ? 1 : -1;
+  var BASE_W = 320; // atlas cell width; scale 1 draws this many px wide
+  var BASE_H = 256; // atlas cell height
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  // Which atlas row + horizontal flip fits the kart's current state.
+  function pickRow(kart) {
+    if (kart.spinTimer > 0) return { row: "drift", flip: kart.driftDir < 0 };
+    if (kart.drifting) return { row: "drift", flip: kart.driftDir < 0 };
+    if (kart.boostTimer > 0 || kart.warpTimer > 0) return { row: "boost", flip: false };
+    if (Math.abs(kart.steerVisual || 0) > 0.32) {
+      return { row: "turn", flip: kart.steerVisual < 0 };
     }
+    return { row: "straight", flip: false };
+  }
 
-    const row = manifest.frame_layout.rows[state];
-    const animInfo = manifest.animation.rows[state] || { fps: 10 };
-    const frameIdx = Math.floor(kart.animTime * animInfo.fps) % row.length;
-    const r = row[frameIdx];
+  // Two-frame cycle; faster kart, faster shuffle. Parked karts hold frame 0
+  // with an occasional idle bounce handled by the bob in drawKart.
+  function pickFrameIndex(kart, now) {
+    var speed = Math.abs(kart.speed || 0);
+    if (speed < 4 && !kart.drifting) return 0;
+    var rate = 90 + speed * 0.55; // ms per frame at speed
+    return Math.floor(now / rate) % 2;
+  }
 
-    const anchorX = manifest.cell.width / 2;
-    const anchorY = manifest.cell.height - manifest.cell.safe_margin_y;
-    const hopOffset = (kart.hopY || 0) * scale * 1.15;
+  function frameFor(kart) {
+    var manifests = window.SPRITE_MANIFESTS || {};
+    var mf = manifests[kart.racer.id];
+    if (!mf || !mf.frame_layout || !mf.frame_layout.rows) return null;
+    var pick = pickRow(kart);
+    var rows = mf.frame_layout.rows;
+    var frames = rows[pick.row] || rows.straight;
+    if (!frames || !frames.length) return null;
+    var idx = Math.min(pickFrameIndex(kart, performance.now()), frames.length - 1);
+    return { rect: frames[idx], flip: pick.flip };
+  }
 
-    // 1. Contact shadow beneath kart
+  // Soft contact shadow; shrinks and fades while the kart is airborne.
+  function drawShadow(ctx, x, groundY, w, hopPx) {
+    var lift = clamp(hopPx / 90, 0, 1);
     ctx.save();
-    const shadowScale = Math.max(0.55, 1 - (kart.hopY || 0) / 140);
-    ctx.globalAlpha = 0.36 * shadowScale;
-    ctx.fillStyle = "#08101f";
+    ctx.globalAlpha = 0.34 - lift * 0.16;
+    ctx.fillStyle = "#10131c";
     ctx.beginPath();
-    ctx.ellipse(x, y - 4 * scale, 96 * scale * shadowScale, 20 * scale * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, groundY + w * 0.012, w * (0.40 - lift * 0.10), w * 0.075, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
 
-    // 2. Subtle rainbow aura when Warp Star is active
-    if (kart.warpTimer > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      const hue = (performance.now() * 0.45) % 360;
-      ctx.fillStyle = `hsla(${hue}, 100%, 65%, 0.35)`;
-      ctx.beginPath();
-      ctx.arc(x, y - 92 * scale - hopOffset, 108 * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // 3. Draw kart frame anchored at rear tires
+  function drawShield(ctx, x, centreY, w, h, accent, now) {
+    var pulse = 1 + Math.sin(now / 160) * 0.025;
     ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.translate(Math.round(x), Math.round(y - hopOffset));
-    ctx.scale(facing * scale, scale);
-    ctx.drawImage(img, r.x, r.y, r.w, r.h, -anchorX, -anchorY, r.w, r.h);
-
-    // Hit flash tint
-    if (kart.flashTimer > 0) {
-      ctx.globalAlpha = 0.55;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(-anchorX + 30, -anchorY + 30, r.w - 60, r.h - 40);
-    }
-    ctx.restore();
-
-    // 4. Bubble shield dome
-    if (kart.shieldTimer > 0) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(80, 235, 255, 0.92)";
-      ctx.fillStyle = "rgba(50, 200, 255, 0.22)";
-      ctx.lineWidth = Math.max(2, 4 * scale);
-      ctx.beginPath();
-      ctx.ellipse(x, y - 96 * scale - hopOffset, 102 * scale, 98 * scale, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 5. Spinning stun stars
-    if (kart.spinTimer > 0 && hitFx) {
-      hitFx.drawStunStars(ctx, x, y - hopOffset, scale, performance.now() / 1000);
-    }
-
-    // 6. Small name badge above rival karts
-    if (!kart.isPlayer && scale > 0.25) {
-      ctx.save();
-      ctx.font = `800 ${Math.max(10, Math.round(18 * scale))}px 'Trebuchet MS', system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "rgba(10,16,32,0.85)";
-      ctx.fillStyle = kart.racer.accentSoft;
-      ctx.strokeText(kart.racer.name.toUpperCase(), x, y - 224 * scale - hopOffset);
-      ctx.fillText(kart.racer.name.toUpperCase(), x, y - 224 * scale - hopOffset);
-      ctx.restore();
-    }
-  },
-
-  drawProp(ctx, img, x, y, w, h, clipY) {
-    if (!img) return;
-    let destH = h;
-    let srcH = img.height;
-    if (clipY !== undefined && y > clipY) {
-      const clipRatio = (clipY - (y - h)) / h;
-      if (clipRatio <= 0) return;
-      destH = h * Math.min(1, clipRatio);
-      srcH = img.height * Math.min(1, clipRatio);
-    }
-    ctx.drawImage(img, 0, 0, img.width, srcH, x - w / 2, y - h, w, destH);
-  },
-
-  drawCrate(ctx, img, x, y, size, time) {
-    const bob = Math.sin(time * 4.5 + x * 0.05) * size * 0.14;
-    ctx.save();
-    ctx.globalAlpha = 0.3;
-    ctx.fillStyle = "#081020";
+    ctx.globalAlpha = 0.30;
+    ctx.fillStyle = accent || "#7ee7ff";
     ctx.beginPath();
-    ctx.ellipse(x, y, size * 0.42, size * 0.12, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, centreY, w * 0.56 * pulse, h * 0.58 * pulse, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(x, y - size * 0.62 + bob);
-    // Gentle golden glow behind crate
-    const g = ctx.createRadialGradient(0, 0, size * 0.1, 0, 0, size * 0.72);
-    g.addColorStop(0, "rgba(255, 224, 90, 0.5)");
-    g.addColorStop(1, "rgba(255, 160, 20, 0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, size * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-    if (img) {
-      ctx.drawImage(img, -size / 2, -size / 2, size, size);
-    }
-    ctx.restore();
-  },
-
-  drawCoin(ctx, x, y, size, time) {
-    const spinW = Math.max(0.24, Math.abs(Math.cos(time * 5.2 + y * 0.03)));
-    const bob = Math.sin(time * 4.2 + x * 0.04) * size * 0.18;
-    ctx.save();
-    ctx.translate(x, y - size * 0.65 + bob);
-    ctx.scale(spinW, 1);
-    ctx.fillStyle = "#ffd93b";
-    ctx.strokeStyle = "#9e5c00";
-    ctx.lineWidth = Math.max(1.5, size * 0.08);
-    ctx.beginPath();
-    ctx.arc(0, 0, size * 0.36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#fff8b0";
-    ctx.beginPath();
-    ctx.arc(-size * 0.08, -size * 0.08, size * 0.12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  },
-
-  drawHazard(ctx, x, y, size, type) {
-    ctx.save();
-    if (type === "slick") {
-      ctx.fillStyle = "#1c130a";
-      ctx.strokeStyle = "#f2c118";
-      ctx.lineWidth = Math.max(2, size * 0.06);
-      ctx.beginPath();
-      ctx.ellipse(x, y - size * 0.08, size * 0.56, size * 0.18, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  },
-
-  drawProjectile(ctx, x, y, size, type) {
-    ctx.save();
-    ctx.translate(x, y - size * 0.45);
-    const col = type === "bomb" ? "#ff9900" : "#ff3344";
-    const glow = ctx.createRadialGradient(0, 0, size * 0.1, 0, 0, size * 0.72);
-    glow.addColorStop(0, "rgba(255,240,120,0.85)");
-    glow.addColorStop(1, "rgba(255,60,20,0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, size * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = col;
-    ctx.strokeStyle = "#2b0d0d";
-    ctx.lineWidth = Math.max(2, size * 0.08);
-    ctx.beginPath();
-    ctx.arc(0, 0, size * 0.36, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = Math.max(1.5, w * 0.012);
+    ctx.strokeStyle = "#eafcff";
     ctx.stroke();
     ctx.restore();
   }
-};
+
+  // Procedural stand-in if an atlas failed to load: a chunky rear-view kart
+  // in the racer's accent colours, so the race never shows empty air.
+  function drawFallbackKart(ctx, kart, w, h) {
+    var accent = kart.racer.accent || "#ff7a18";
+    var soft = kart.racer.accentSoft || "#ffd39b";
+    ctx.save();
+    ctx.translate(-w / 2, -h);
+    // rear tyres
+    ctx.fillStyle = "#15171d";
+    roundRect(ctx, w * 0.02, h * 0.62, w * 0.20, h * 0.36, w * 0.05); ctx.fill();
+    roundRect(ctx, w * 0.78, h * 0.62, w * 0.20, h * 0.36, w * 0.05); ctx.fill();
+    // body shell
+    ctx.fillStyle = accent;
+    roundRect(ctx, w * 0.14, h * 0.52, w * 0.72, h * 0.40, w * 0.10); ctx.fill();
+    ctx.fillStyle = soft;
+    roundRect(ctx, w * 0.30, h * 0.58, w * 0.40, h * 0.16, w * 0.06); ctx.fill();
+    // seat + driver helmet
+    ctx.fillStyle = "#232733";
+    roundRect(ctx, w * 0.34, h * 0.34, w * 0.32, h * 0.26, w * 0.08); ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(w * 0.50, h * 0.30, w * 0.155, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    roundRect(ctx, w * 0.40, h * 0.24, w * 0.20, h * 0.07, w * 0.03); ctx.fill();
+    // spoiler
+    ctx.fillStyle = "#232733";
+    roundRect(ctx, w * 0.08, h * 0.40, w * 0.84, h * 0.07, w * 0.03); ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    var rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  }
+
+  // Small name pill above rival karts (never over the player, whose HUD
+  // already says who they are). Only when big enough to read.
+  function drawNameTag(ctx, kart, x, topY, w) {
+    if (kart.isPlayer || w < 74) return;
+    var label = (kart.racer.name || kart.id || "").toUpperCase();
+    if (!label) return;
+    var fontPx = clamp(w * 0.105, 10, 19);
+    ctx.save();
+    ctx.font = "800 " + fontPx + "px system-ui, sans-serif";
+    var tw = ctx.measureText(label).width;
+    var padX = fontPx * 0.55;
+    var bw = tw + padX * 2;
+    var bh = fontPx * 1.5;
+    var bx = x - bw / 2;
+    var by = topY - bh - fontPx * 0.45;
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = "#141824";
+    roundRect(ctx, bx, by, bw, bh, bh / 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = kart.racer.accent || "#ffffff";
+    ctx.beginPath();
+    ctx.arc(bx + padX * 0.72, by + bh / 2, fontPx * 0.30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, bx + padX * 1.35, by + bh / 2 + 1);
+    ctx.restore();
+  }
+
+  function drawKart(ctx, assets, kart, x, y, scale, hitFx) {
+    if (!kart || !kart.racer) return;
+    var now = performance.now();
+    var w = BASE_W * scale;
+    var h = BASE_H * scale;
+    if (w < 3) return;
+
+    var speedRatio = clamp(Math.abs(kart.speed || 0) / 320, 0, 1);
+    // Engine-idle / road bob, scaled with the sprite so distant karts sit still.
+    var bob = Math.sin(now / 95 + (kart.animTime || 0) * 7) * (0.6 + speedRatio * 1.7) * scale;
+    var hopPx = Math.max(0, kart.hopY || 0) * scale * 2.2;
+    var groundY = y;
+    var bodyBottom = y - hopPx + bob;
+
+    drawShadow(ctx, x, groundY, w, hopPx);
+
+    // Blink while invulnerable after a hit; solid flash frame right at impact.
+    var alpha = 1;
+    if (kart.invulnTimer > 0 && kart.flashTimer <= 0) {
+      alpha = (Math.floor(now / 70) % 2 === 0) ? 0.45 : 0.9;
+    }
+
+    var lean = clamp(kart.steerVisual || 0, -1, 1) * 0.055;
+    if (kart.drifting) lean += (kart.driftDir || 0) * 0.16;
+    var spin = 0;
+    if (kart.spinTimer > 0) spin = (1 - clamp(kart.spinTimer / 1.1, 0, 1)) * Math.PI * 4;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, bodyBottom);
+    ctx.rotate(lean + spin);
+
+    var atlas = assets && assets.atlases ? assets.atlases[kart.racer.id] : null;
+    var picked = atlas ? frameFor(kart) : null;
+    if (atlas && picked) {
+      var f = picked.rect;
+      if (picked.flip) ctx.scale(-1, 1);
+      ctx.drawImage(atlas, f.x, f.y, f.w, f.h, -w / 2, -h, w, h);
+      if (picked.flip) ctx.scale(-1, 1);
+      if (kart.flashTimer > 0) {
+        // White-hot impact wash over the sprite bounds.
+        ctx.globalAlpha = clamp(kart.flashTimer / 0.22, 0, 1) * 0.45;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.ellipse(0, -h * 0.48, w * 0.46, h * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      drawFallbackKart(ctx, kart, w, h);
+    }
+    ctx.restore();
+
+    if (kart.shieldTimer > 0) {
+      drawShield(ctx, x, bodyBottom - h * 0.46, w, h, kart.racer.accent, now);
+    }
+    drawNameTag(ctx, kart, x, bodyBottom - h, w);
+  }
+
+  return { drawKart: drawKart };
+})();

@@ -1,146 +1,159 @@
-/* Tiba-tiba Kart — Core kart acceleration, steering, hills & off-road physics */
+// Kart movement: throttle/brake, steering with centrifugal push,
+// off-road drag, boost/warp top-speed tiers, hop gravity, boost pads,
+// and lap counting across the single finish line under the gantry.
 window.TTK = window.TTK || {};
 
-window.TTK.kartPhysics = {
-  /** Updates velocity, steering, road curve push, off-road drag, and Z/lap tracking. */
-  step(kart, input, seg, trackLength, dt, eventState, isAttract) {
-    const stats = kart.racer.stats;
-    const scaleZ = 42; // maps km/h-ish speed units onto pseudo-3D world Z units/sec
-    const coinBonus = 1 + Math.min(10, kart.coins) * 0.012; // +12% top speed at 10 coins!
-    const eventBoost = eventState && eventState.type === "nitroParty" ? 1.12 : 1.0;
+(function () {
+  // Kart "speed" is a display-ish unit (~295 top); world z advances
+  // 42 world units per speed unit so projectiles (42 * maxSpeed * k)
+  // and karts share one scale.
+  const WORLD_PER_SPEED = 42;
+  const TIER_MULT = [1, 1.16, 1.3, 1.46];
+  const FINISH_SEGMENT = 11; // gantry/finish line segment index
 
-    // Spinout / stun handling
-    if (kart.spinTimer > 0) {
-      kart.spinTimer = Math.max(0, kart.spinTimer - dt);
-      kart.speed *= Math.pow(0.28, dt);
-      kart.steerVisual = Math.sin(kart.spinTimer * 18) > 0 ? 1 : -1;
-      kart.z += kart.speed * scaleZ * dt;
-      return;
-    }
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
 
-    if (kart.invulnTimer > 0) kart.invulnTimer = Math.max(0, kart.invulnTimer - dt);
-    if (kart.shieldTimer > 0) kart.shieldTimer = Math.max(0, kart.shieldTimer - dt);
-    if (kart.warpTimer > 0) kart.warpTimer = Math.max(0, kart.warpTimer - dt);
-    if (kart.flashTimer > 0) kart.flashTimer = Math.max(0, kart.flashTimer - dt);
+  function decay(kart, field, dt) {
+    if (kart[field] > 0) kart[field] = Math.max(0, kart[field] - dt);
+  }
 
-    // Compute active boost multiplier
-    let boostMult = 1.0;
-    if (kart.boostTimer > 0) {
-      kart.boostTimer = Math.max(0, kart.boostTimer - dt);
-      boostMult = 1.24 + kart.boostTier * 0.08;
-    }
-    if (kart.warpTimer > 0) boostMult = Math.max(boostMult, 1.44);
-
-    // Determine effective top speed & off-road penalty
-    const offRoad = Math.abs(kart.x) > 1.02;
-    const offPenalty = (offRoad && kart.warpTimer <= 0 && kart.boostTimer <= 0)
-      ? stats.offroadResist * 0.62
-      : 1.0;
-
-    const topSpeed = stats.maxSpeed * coinBonus * boostMult * offPenalty * eventBoost * (kart.rubberMult || 1.0);
-    const accel = stats.accel * (boostMult > 1 ? 2.4 : 1.0) * (kart.rubberMult || 1.0);
-
-    // Forward / Reverse throttle
-    if (kart.boostTimer > 0 || kart.warpTimer > 0) {
-      kart.speed = Math.min(topSpeed, kart.speed + accel * 2.1 * dt);
-    } else if (input.accel) {
-      kart.speed += accel * dt;
-    } else if (input.brake) {
-      kart.speed -= stats.accel * 1.45 * dt;
-    } else {
-      kart.speed -= stats.accel * 0.55 * dt;
-    }
-
-    // Clamp speeds
-    const maxReverse = -45;
-    kart.speed = Math.max(maxReverse, Math.min(topSpeed, kart.speed));
-    if (offRoad && kart.boostTimer <= 0 && kart.warpTimer <= 0 && kart.speed > topSpeed) {
-      kart.speed -= 280 * dt;
-    }
-
-    // Steering + centrifugal corner pull
-    const speedRatio = Math.max(0, Math.min(1.2, Math.abs(kart.speed) / stats.maxSpeed));
-    const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-
-    let dx = 0;
-    if (kart.drifting) {
-      // Locked turn direction with inner/outer drift modulation
-      const driftPush = kart.driftDir * (1.28 + steerInput * kart.driftDir * 0.55) * stats.handling;
-      dx = driftPush * (0.65 + speedRatio * 0.72) * dt;
-      kart.steerVisual = kart.driftDir;
-    } else {
-      dx = steerInput * 1.85 * stats.handling * (0.35 + speedRatio * 0.85) * dt;
-      kart.steerVisual = steerInput;
-    }
-
-    // Gentle centrifugal pull on curves (reduced when drifting into the curve!)
-    const curvePull = (seg.curve || 0) * speedRatio * speedRatio * 0.27 * dt;
-    kart.x += dx - curvePull;
-    kart.x = Math.max(-1.42, Math.min(1.42, kart.x));
-
-    // Hop vertical arc
-    if (kart.hopY > 0 || kart.hopVy !== 0) {
-      kart.hopY += kart.hopVy * dt;
-      kart.hopVy -= 420 * dt;
-      if (kart.hopY <= 0) {
-        kart.hopY = 0;
-        kart.hopVy = 0;
+  window.TTK.kartPhysics = {
+    applyBoost(kart, tier, baseDur) {
+      const t = clamp(Math.round(tier) || 1, 1, 3);
+      const dur = Math.max(0.1, baseDur) * (kart.racer.stats.boostBonus || 1);
+      // A weaker boost never cuts a stronger one short.
+      if (t >= kart.boostTier || dur > kart.boostTimer) {
+        kart.boostTier = Math.max(t, kart.boostTimer > 0 ? kart.boostTier : 0);
+        kart.boostTimer = Math.max(kart.boostTimer, dur);
       }
-    }
+      kart.boostCount = (kart.boostCount || 0) + 1;
+    },
 
-    // Advance road coordinate & check single finish line directly under gantry (segment 11)
-    const prevZ = kart.z;
-    const stepZ = kart.speed * scaleZ * dt;
-    const finishZ = 11 * window.TTK.ROAD_CONFIG.segmentLength;
-    kart.z += stepZ;
-    kart.totalDistance += stepZ;
-    kart.lapDist = (kart.lapDist || 0) + stepZ;
+    step(kart, input, seg, trackLength, dt, eventState, isAttract) {
+      const stats = kart.racer.stats;
+      const cfg = window.TTK.ROAD_CONFIG;
 
-    if (kart.z >= trackLength) {
-      kart.z -= trackLength;
-    } else if (kart.z < 0) {
-      kart.z += trackLength;
-    }
+      decay(kart, "invulnTimer", dt);
+      decay(kart, "shieldTimer", dt);
+      decay(kart, "warpTimer", dt);
+      decay(kart, "flashTimer", dt);
+      decay(kart, "boostPadCooldown", dt);
+      if (kart.boostTimer > 0) {
+        kart.boostTimer = Math.max(0, kart.boostTimer - dt);
+        if (kart.boostTimer === 0) kart.boostTier = 0;
+      }
+      kart.animTime += dt * (0.4 + Math.abs(kart.speed) / 160);
 
-    const crossedFinish = (stepZ > 0) && (
-      (prevZ < finishZ && kart.z >= finishZ) ||
-      (prevZ > kart.z && (kart.z >= finishZ || prevZ < finishZ))
-    );
-    if (crossedFinish && kart.lapDist > trackLength * 0.5) {
-      kart.lapDist = 0;
-      if (!isAttract && kart.hasStarted) {
+      const spinning = kart.spinTimer > 0;
+      if (spinning) {
+        kart.spinTimer = Math.max(0, kart.spinTimer - dt);
+        kart.drifting = false;
+        kart.driftCharge = 0;
+        kart.driftTier = 0;
+      }
+
+      // --- Top speed for this frame ---
+      let topSpeed = stats.maxSpeed * (kart.rubberMult || 1);
+      if (kart.boostTimer > 0) {
+        const m = TIER_MULT[clamp(kart.boostTier, 0, 3)];
+        topSpeed *= 1 + (m - 1) * (stats.boostBonus || 1);
+      }
+      if (kart.warpTimer > 0) topSpeed *= 1.44;
+      if (eventState && eventState.type === "nitroParty" && eventState.timer > 0) {
+        topSpeed *= 1.12;
+      }
+      kart.offRoad = Math.abs(kart.x) > 1;
+      const boosted = kart.boostTimer > 0 || kart.warpTimer > 0;
+      if (kart.offRoad && !boosted) topSpeed *= 0.45;
+
+      // --- Longitudinal speed ---
+      if (spinning) {
+        kart.speed += (0 - kart.speed) * Math.min(1, dt * 3.2);
+      } else if (input.accel) {
+        const push = stats.accel * (boosted ? 1.7 : 1) * dt;
+        kart.speed = Math.min(topSpeed, kart.speed + push);
+        // Bleed off overspeed (boost just ended / went off-road) gently.
+        if (kart.speed > topSpeed) {
+          kart.speed = Math.max(topSpeed, kart.speed - stats.accel * 1.4 * dt);
+        }
+      } else if (input.brake) {
+        kart.speed = Math.max(-38, kart.speed - stats.accel * 2.1 * dt);
+      } else {
+        // Coast: rolling drag toward a standstill.
+        const drag = 46 * dt;
+        kart.speed = kart.speed > 0
+          ? Math.max(0, kart.speed - drag)
+          : Math.min(0, kart.speed + drag);
+      }
+      if (kart.offRoad && !boosted && kart.speed > topSpeed) {
+        kart.speed = Math.max(topSpeed, kart.speed - 260 * dt);
+      }
+
+      // --- Steering ---
+      const steer = spinning ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      const speedRatio = clamp(Math.abs(kart.speed) / stats.maxSpeed, 0, 1.5);
+      const grip = clamp(Math.abs(kart.speed) / 110, 0, 1);
+      let steerRate = 2.05 * stats.handling * grip;
+      if (kart.drifting) {
+        // Turning into the drift bites hard; counter-steer only trims.
+        steerRate *= steer === kart.driftDir ? 1.55 : 0.55;
+        kart.x += kart.driftDir * 0.55 * grip * dt;
+      }
+      kart.x += steer * steerRate * dt;
+      // Centrifugal push: a right-hand bend (curve > 0) throws the kart left.
+      if (seg) kart.x -= seg.curve * speedRatio * speedRatio * 0.34 * dt;
+      kart.x = clamp(kart.x, -2.6, 2.6);
+
+      const visualTarget = kart.drifting ? kart.driftDir * 1.35 : steer;
+      kart.steerVisual += (visualTarget - kart.steerVisual) * Math.min(1, dt * 10);
+
+      // --- Hop gravity (drift hop sets hopVy in driftBoost) ---
+      if (kart.hopY > 0 || kart.hopVy !== 0) {
+        kart.hopVy -= 1500 * dt;
+        kart.hopY += kart.hopVy * dt;
+        if (kart.hopY <= 0) {
+          kart.hopY = 0;
+          kart.hopVy = 0;
+        }
+      }
+
+      // --- Advance along the track ---
+      kart.prevZ = kart.z;
+      const dz = kart.speed * WORLD_PER_SPEED * dt;
+      kart.z += dz;
+      kart.totalDistance += dz;
+      kart.lapDist += dz;
+
+      // Lap counting: one finish line under the gantry. The lapDist
+      // guard (>50% of the track since the last counted crossing)
+      // stops the grid start — everyone begins just before the line —
+      // and any reversing over the line from counting as a lap.
+      const finishZ = FINISH_SEGMENT * cfg.segmentLength;
+      const crossedFinish = kart.prevZ < finishZ && kart.z >= finishZ;
+      if (crossedFinish && kart.lapDist > trackLength * 0.5) {
+        kart.lap += 1;
+        kart.lapDist = 0;
+        kart.justFinishedLap = true;
         const lapTime = kart.raceTime - kart.lapStartTime;
-        if (kart.lap >= 1 && (kart.bestLap === 0 || lapTime < kart.bestLap)) {
+        if (lapTime > 1 && (kart.bestLap == null || kart.bestLap === 0 || lapTime < kart.bestLap)) {
           kart.bestLap = lapTime;
         }
         kart.lapStartTime = kart.raceTime;
-        kart.lap += 1;
-        // Recharge Bram's Iron Bumper shield every lap!
-        kart.bumperShield = stats.shieldChargesPerLap;
-        kart.justFinishedLap = true;
+        kart.bumperShield = stats.shieldChargesPerLap || 0;
       }
-    }
 
-    // Track pad boost trigger
-    if (seg.boostPad && Math.abs(kart.x - seg.boostPad.offset) < seg.boostPad.width) {
-      if (kart.boostPadCooldown <= 0) {
-        kart.boostPadCooldown = 0.55;
-        this.applyBoost(kart, 2, 1.15);
+      if (kart.z >= trackLength) kart.z -= trackLength;
+      if (kart.z < 0) kart.z += trackLength;
+
+      // --- Boost pads ---
+      if (seg && seg.boostPad && kart.boostPadCooldown <= 0 && !spinning &&
+          Math.abs(kart.x - seg.boostPad.offset) < seg.boostPad.width) {
+        this.applyBoost(kart, 2, 0.95);
         kart.justHitPad = true;
+        kart.boostPadCooldown = 1.4;
       }
     }
-    if (kart.boostPadCooldown > 0) kart.boostPadCooldown = Math.max(0, kart.boostPadCooldown - dt);
-
-    // Exhaust / anim clock
-    kart.animTime += dt * (0.7 + speedRatio * 1.4);
-    kart.prevZ = prevZ;
-    kart.offRoad = offRoad;
-  },
-
-  applyBoost(kart, tier, baseDur) {
-    const dur = baseDur * kart.racer.stats.boostBonus;
-    kart.boostTimer = Math.max(kart.boostTimer, dur);
-    kart.boostTier = Math.max(kart.boostTier, tier);
-    kart.boostCount = (kart.boostCount || 0) + 1;
-  }
-};
+  };
+})();

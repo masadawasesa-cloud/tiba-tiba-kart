@@ -1,118 +1,116 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Tiba-tiba Kart</title>
-  <link rel="stylesheet" href="./styles.css" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Tiba-Tiba Kart</title>
+<meta name="description" content="Tiba-Tiba Kart — a sudden little kart racer. Pick a racer, pick a track, drift for boost, and grab the item box that changes everything.">
+<link rel="icon" href="./assets/logo.png">
+<link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <div class="stage">
-    <canvas id="gameCanvas" width="1280" height="720"></canvas>
+<main class="stage" aria-label="Tiba-Tiba Kart game stage">
+  <canvas id="gameCanvas" width="1280" height="720" aria-label="Race view"></canvas>
 
-    <!-- Persistent utility controls -->
-    <div class="top-tools">
-      <button id="btn-pause-hud" type="button" class="tool-btn hidden" title="Pause (P)">⏸</button>
-      <button id="btn-mute" type="button" class="tool-btn" title="Suara (M)">🔊</button>
-    </div>
-
-    <!-- Title Screen over live attract-mode race -->
-    <div id="screen-title" class="screen active">
-      <img src="./assets/logo.png" alt="Tiba-tiba Kart" class="title-logo" />
-      <div class="title-tagline">Balap Arcade Cepat · 4 Pembalap · 3 Lintasan · 7 Item Juiced!</div>
-      <div class="btn-row">
-        <button id="btn-quick-play" type="button" class="btn btn-primary">▶ MULAI BALAP!</button>
-        <button id="btn-open-select" type="button" class="btn btn-secondary">PILIH PEMBALAP &amp; MAP</button>
-      </div>
-      <div class="controls-strip">
-        <span class="key-chip"><b>W / ↑</b> Gas</span>
-        <span class="key-chip"><b>A / D / ← →</b> Belok</span>
-        <span class="key-chip"><b>SPACE / SHIFT</b> Hop &amp; Drift Turbo</span>
-        <span class="key-chip"><b>E / ENTER</b> Pakai Item</span>
-        <span class="key-chip"><b>P</b> Pause</span>
-      </div>
-    </div>
-
-    <!-- Character & Track Selection -->
-    <div id="screen-select" class="screen">
-      <div class="select-panel">
-        <div class="panel-head">
-          <h2>Pilih Pembalap &amp; Lintasan</h2>
-          <button id="btn-back-title" type="button" class="btn btn-secondary" style="padding:9px 18px;font-size:14px;">← Kembali</button>
-        </div>
-        <div class="section-label">1. Pembalap (Pasif Unik)</div>
-        <div id="racer-grid" class="racer-grid"></div>
-        <div class="section-label">2. Lintasan (3 Lap + Event Tiba-tiba!)</div>
-        <div id="track-grid" class="track-grid"></div>
-        <div class="btn-row" style="margin-top:4px;">
-          <button id="btn-start-race" type="button" class="btn btn-primary">🏁 GAS BALAP!</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Pause Menu -->
-    <div id="screen-pause" class="screen">
-      <div class="modal-card">
-        <h2>Jeda</h2>
-        <div class="modal-sub">Tiba-tiba Kart</div>
-        <div class="btn-row" style="flex-direction:column;">
-          <button id="btn-resume" type="button" class="btn btn-primary">Lanjutkan</button>
-          <button id="btn-restart-pause" type="button" class="btn btn-secondary">Ulangi Balapan</button>
-          <button id="btn-quit-title" type="button" class="btn btn-secondary">Kembali ke Menu</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Finish / Podium Screen -->
-    <div id="screen-finish" class="screen">
-      <div class="modal-card">
-        <h2 id="finish-title">JUARA 1! 🏆</h2>
-        <div id="finish-subtitle" class="modal-sub">Sunburst Cove · Vex</div>
-        <div id="finish-standings" class="standings"></div>
-        <div id="finish-stats" class="stats-grid"></div>
-        <div class="btn-row">
-          <button id="btn-race-again" type="button" class="btn btn-primary">Balap Lagi</button>
-          <button id="btn-next-track" type="button" class="btn btn-secondary">Map Berikutnya</button>
-          <button id="btn-finish-select" type="button" class="btn btn-secondary">Ganti</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Mobile Touch Controls -->
-    <div id="touch-controls" class="hidden">
-      <div class="tc-group">
-        <button id="tc-left" type="button" class="tc-btn">◀</button>
-        <button id="tc-right" type="button" class="tc-btn">▶</button>
-      </div>
-      <div class="tc-group">
-        <button id="tc-item" type="button" class="tc-btn item">★</button>
-        <button id="tc-drift" type="button" class="tc-btn drift">⚡</button>
-        <button id="tc-gas" type="button" class="tc-btn gas">GO</button>
-      </div>
-    </div>
+  <div class="top-tools">
+    <button id="btn-pause-hud" class="tool-btn hidden" type="button" aria-label="Pause race" title="Pause (Esc / P)">&#10073;&#10073;</button>
+    <button id="btn-mute" class="tool-btn" type="button" aria-label="Toggle sound" title="Sound on/off (M)">&#9834;</button>
   </div>
 
-  <!-- Offline-safe Sprite Manifests (zero fetch(), CSP-compliant) -->
-  <script src="./assets/vex.manifest.js"></script>
-  <script src="./assets/bram.manifest.js"></script>
-  <script src="./assets/mina.manifest.js"></script>
-  <script src="./assets/ziko.manifest.js"></script>
+  <!-- Title -->
+  <section id="screen-title" class="screen active" aria-label="Title screen">
+    <img class="title-logo" src="./assets/logo.png" alt="Tiba-Tiba Kart">
+    <p class="title-tagline">Suddenly, a race. Drift hard, grab an item,<br>and steal first place at the line.</p>
+    <div class="btn-row">
+      <button id="btn-quick-play" class="btn btn-primary" type="button">Quick Play</button>
+      <button id="btn-open-select" class="btn btn-secondary" type="button">Choose Racer &amp; Track</button>
+    </div>
+    <div class="controls-strip" aria-label="Keyboard controls">
+      <span class="key-chip"><b>&uarr;</b> Gas</span>
+      <span class="key-chip"><b>&larr; &rarr;</b> Steer</span>
+      <span class="key-chip"><b>Shift</b> Drift</span>
+      <span class="key-chip"><b>Space</b> Item</span>
+      <span class="key-chip"><b>Esc</b> Pause</span>
+    </div>
+  </section>
 
-  <!-- Modular Game Architecture -->
-  <script src="./src/config/racers.js"></script>
-  <script src="./src/config/items.js"></script>
-  <script src="./src/config/tracks.js"></script>
-  <script src="./src/audio/soundEngine.js"></script>
-  <script src="./src/physics/kartPhysics.js"></script>
-  <script src="./src/physics/driftBoost.js"></script>
-  <script src="./src/physics/collisions.js"></script>
-  <script src="./src/ai/rivalAI.js"></script>
-  <script src="./src/ai/rubberBand.js"></script>
-  <script src="./src/fx/nitroParticles.js"></script>
-  <script src="./src/fx/hitFeedback.js"></script>
-  <script src="./src/render/spriteRenderer.js"></script>
-  <script src="./src/render/trackRenderer.js"></script>
-  <script src="./src/render/hudRenderer.js"></script>
-  <script src="./src/main.js"></script>
+  <!-- Racer / track select -->
+  <section id="screen-select" class="screen" aria-label="Choose racer and track">
+    <div class="select-panel">
+      <div class="panel-head">
+        <h2>Race Setup</h2>
+        <button id="btn-back-title" class="btn btn-secondary" type="button">&larr; Back</button>
+      </div>
+      <h3 class="section-label">1 &middot; Pick your racer</h3>
+      <div id="racer-grid" class="racer-grid"></div>
+      <h3 class="section-label">2 &middot; Pick your track</h3>
+      <div id="track-grid" class="track-grid"></div>
+      <div class="btn-row">
+        <button id="btn-start-race" class="btn btn-primary" type="button">Start Race</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pause -->
+  <section id="screen-pause" class="screen" aria-label="Paused">
+    <div class="modal-card">
+      <h2>Paused</h2>
+      <p class="modal-sub">Catch your breath — the pack is waiting.</p>
+      <div class="btn-row">
+        <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
+        <button id="btn-restart-pause" class="btn btn-secondary" type="button">Restart</button>
+        <button id="btn-quit-title" class="btn btn-secondary" type="button">Quit to Title</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Finish -->
+  <section id="screen-finish" class="screen" aria-label="Race results">
+    <div class="modal-card">
+      <h2 id="finish-title">Finish!</h2>
+      <p id="finish-subtitle" class="modal-sub"></p>
+      <div id="finish-standings" class="standings"></div>
+      <div id="finish-stats" class="stats-grid"></div>
+      <div class="btn-row">
+        <button id="btn-race-again" class="btn btn-primary" type="button">Race Again</button>
+        <button id="btn-next-track" class="btn btn-secondary" type="button">Next Track</button>
+        <button id="btn-finish-select" class="btn btn-secondary" type="button">Change Setup</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Touch controls (shown by the game on touch devices, in race) -->
+  <div id="touch-controls" class="hidden" aria-label="Touch controls">
+    <div class="tc-group">
+      <button id="tc-left" class="tc-btn" type="button" aria-label="Steer left">&#9664;</button>
+      <button id="tc-right" class="tc-btn" type="button" aria-label="Steer right">&#9654;</button>
+    </div>
+    <div class="tc-group">
+      <button id="tc-item" class="tc-btn item" type="button" aria-label="Use item">ITEM</button>
+      <button id="tc-drift" class="tc-btn drift" type="button" aria-label="Drift">DRIFT</button>
+      <button id="tc-gas" class="tc-btn gas" type="button" aria-label="Gas">GAS</button>
+    </div>
+  </div>
+</main>
+
+<script src="./assets/vex.manifest.js"></script>
+<script src="./assets/bram.manifest.js"></script>
+<script src="./assets/mina.manifest.js"></script>
+<script src="./assets/ziko.manifest.js"></script>
+<script src="./src/config/racers.js"></script>
+<script src="./src/config/items.js"></script>
+<script src="./src/config/tracks.js"></script>
+<script src="./src/audio/soundEngine.js"></script>
+<script src="./src/physics/kartPhysics.js"></script>
+<script src="./src/physics/driftBoost.js"></script>
+<script src="./src/physics/collisions.js"></script>
+<script src="./src/ai/rivalAI.js"></script>
+<script src="./src/ai/rubberBand.js"></script>
+<script src="./src/fx/nitroParticles.js"></script>
+<script src="./src/fx/hitFeedback.js"></script>
+<script src="./src/render/spriteRenderer.js"></script>
+<script src="./src/render/trackRenderer.js"></script>
+<script src="./src/render/hudRenderer.js"></script>
+<script src="./src/main.js"></script>
 </body>
 </html>
